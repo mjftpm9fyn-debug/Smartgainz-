@@ -119,11 +119,11 @@ select{background:var(--card);border:1px solid var(--line);border-radius:6px;pad
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button class="btn" id="btn-demo" type="button">Try example data</button>
-      <button class="btn" id="btn-new" type="button" hidden>Load a different file</button>
+      <button class="btn" id="btn-new" type="button" hidden>Add a CSV</button>
     </div>
   </div>
 
-  <section id="upload" class="card">
+  <section id="upload" class="card" hidden>
     <div class="drop" id="drop">
       <h2>Drop your NatWest CSV here</h2>
       <div class="muted">or</div>
@@ -134,11 +134,12 @@ select{background:var(--card);border:1px solid var(--line);border-radius:6px;pad
         <li>Pick CSV (or Excel CSV) and a range of at least 3 months. More history gives better bill and overspend detection.</li>
         <li>Drop the file here.</li>
       </ol>
-      <div class="privacy"><b>Nothing leaves this page.</b> The file is read inside your browser. It is not uploaded, saved or sent to Claude. Close the tab and it is gone. Only category changes you make are remembered on this device.</div>
+      <div class="privacy" id="privacy"><b>What gets stored.</b> The file is read inside your browser. Only the date, payee, type and amount of each transaction are saved, so you both see the same figures. Account numbers, names and balances are left out. Anyone you share this page with can see the saved transactions.</div>
     </div>
     <div id="err" class="up small" style="margin-top:10px" role="alert"></div>
   </section>
 
+  <div id="boot" class="muted" role="status">Loading your saved data…</div>
   <div id="app" hidden></div>
 </div>
 
@@ -220,6 +221,10 @@ function parseDate(s){
 }
 const parseMoney = s => { const v = parseFloat(clean(s).replace(/[£,\s]/g,'')); return isNaN(v)?null:v; };
 
+function mk(ym, r, id){
+  const dt = new Date(Date.UTC(+ym.slice(0,4), +ym.slice(5)-1, r.d));
+  return {id, dt, ym, day:r.d, desc:r.s, type:r.t, amt:r.a, key:merchantKey(r.s), cat:categorise(r.s, r.a, r.t)};
+}
 function toTransactions(text){
   const rows = parseCSV(text);
   if (rows.length<2) throw new Error('That file looks empty. Export transactions as CSV from NatWest and try again.');
@@ -236,9 +241,7 @@ function toTransactions(text){
     let amt = iV>=0 ? parseMoney(r[iV]) : ((parseMoney(r[iIn])||0) - (parseMoney(r[iOut])||0));
     if (amt===null){ skipped++; return; }
     const desc = clean(r[iDesc]), type = iT>=0 ? clean(r[iT]) : '';
-    const ym = dt.toISOString().slice(0,7);
-    const key = merchantKey(desc);
-    out.push({id:n, dt, ym, day:dt.getUTCDate(), desc, type, amt, key, acct: iA>=0?clean(r[iA]):'', cat:categorise(desc,amt,type)});
+    out.push(mk(dt.toISOString().slice(0,7), {d:dt.getUTCDate(), t:type, s:desc, a:Math.round(amt*100)/100}, n));
   });
   if (!out.length) throw new Error('No transactions could be read from that file.');
   return {tx: out, skipped};
@@ -432,44 +435,126 @@ function render(){
 
   h += `<p class="muted small">Categories and bills are best guesses from payee names and repeat payments. Check them against your statement before making decisions on the numbers.</p>`;
 
+  if (DB && !IS_DEMO) h += `<div class="card small" style="display:flex;gap:12px;flex-wrap:wrap;align-items:center;justify-content:space-between"><span class="muted">Saved and shared. Add a new CSV any time: payments already saved are not counted twice.</span><button class="btn" id="wipe" type="button">${WIPE?'Tap again to delete everything':'Delete all saved data'}</button></div>`;
+  if (NOTE) h = `<div class="privacy" role="status">${esc(NOTE)}</div>` + h;
+  if (IS_DEMO) h = h.replace('Load your own CSV to see your real numbers.', 'Use Back to my data to return.');
   $('app').innerHTML = h;
   $('app').hidden = false;
-  $('upload').hidden = true;
+  $('boot').hidden = true;
   $('btn-new').hidden = false;
-  $('subtitle').textContent = `${ms.length} month${ms.length>1?'s':''} loaded, ${TX.length} transactions, ${ymLong(ms[0])} to ${ymLong(ms[ms.length-1])}`;
+  $('btn-demo').textContent = IS_DEMO && DB ? 'Back to my data' : 'Try example data';
+  $('subtitle').textContent = `${ms.length} month${ms.length>1?'s':''}, ${TX.length} transactions, ${ymLong(ms[0])} to ${ymLong(ms[ms.length-1])}` + (IS_DEMO ? '' : DB ? ', saved and shared' : ', not saved: only on this screen');
 }
 const ord = n => (n%100>=11&&n%100<=13)?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');
 
 /* ---------- events ---------- */
 $('app').addEventListener('click', e=>{
-  const m = e.target.closest('[data-m]'); if (m){ SEL=m.dataset.m; CATSEL=null; render(); return; }
+  const m = e.target.closest('[data-m]'); if (m){ SEL=m.dataset.m; CATSEL=null; NOTE=''; render(); return; }
   const c = e.target.closest('[data-cat]'); if (c){ CATSEL = CATSEL===c.dataset.cat?null:c.dataset.cat; render(); $('xh').scrollIntoView({behavior:'smooth',block:'start'}); return; }
-  if (e.target.id==='clr'){ CATSEL=null; render(); }
+  if (e.target.id==='clr'){ CATSEL=null; render(); return; }
+  if (e.target.id==='wipe'){ if(!WIPE){ WIPE=true; render(); } else wipeAll(); }
 });
 $('app').addEventListener('change', e=>{
   const s = e.target.closest('select[data-key]'); if(!s) return;
-  OVR[s.dataset.key] = s.value; saveOvr();
+  OVR[s.dataset.key] = s.value;
   TX.forEach(t=>{ if (t.key===s.dataset.key) t.cat = s.value; });
+  if (DB && !IS_DEMO) DB.doc('settings/overrides').set({map:OVR}).catch(()=>{ NOTE='Could not save that category change. Try again.'; render(); }); else saveOvr();
   const y = window.scrollY; render(); window.scrollTo(0,y);
 });
-function load(text, demo){
+
+/* ---------- shared storage ---------- */
+let DB=null, MONTHROWS=null, NOTE='', WIPE=false, booted=false;
+const rowKey = r => r.d+'|'+r.t+'|'+r.s+'|'+r.a.toFixed(2);
+function mergeRows(oldRows, newRows){
+  const cnt = rows => { const m={}; rows.forEach(r=>{ const k=rowKey(r); (m[k]=m[k]||{r,n:0}).n++; }); return m; };
+  const a=cnt(oldRows), b=cnt(newRows), out=[];
+  new Set([...Object.keys(a),...Object.keys(b)]).forEach(k=>{
+    const n = Math.max(a[k]?a[k].n:0, b[k]?b[k].n:0), r=(a[k]||b[k]).r;
+    for(let i=0;i<n;i++) out.push({d:r.d,t:r.t,s:r.s,a:r.a});
+  });
+  return out.sort((x,y)=>x.d-y.d);
+}
+async function saveImport(tx){
+  const byM={}; tx.forEach(t=>(byM[t.ym]=byM[t.ym]||[]).push({d:t.day,t:t.type,s:t.desc,a:t.amt}));
+  let added=0;
+  for (const ym of Object.keys(byM).sort()){
+    const ref = DB.doc('months/'+ym), snap = await ref.get();
+    if (snap.metadata && snap.metadata.fromCache) throw new Error('Cannot reach the saved data right now. Check your connection and try again.');
+    const old = snap.exists ? (snap.data().rows||[]) : [];
+    const merged = mergeRows(old, byM[ym]);
+    added += merged.length - old.length;
+    if (merged.length !== old.length) await ref.set({ym, rows:merged, updated:Date.now()});
+  }
+  return {added, months:Object.keys(byM).length};
+}
+function rebuildFromDB(){
+  if (IS_DEMO || !MONTHROWS) return;
+  const ymList = Object.keys(MONTHROWS).filter(k=>MONTHROWS[k].length).sort();
+  if (!ymList.length){ TX=[]; $('boot').hidden=true; $('app').hidden=true; $('upload').hidden=false; $('btn-new').hidden=true; $('subtitle').textContent='No transactions saved yet. Add your first CSV.'; return; }
+  let id=0; TX=[]; ymList.forEach(ym=>MONTHROWS[ym].forEach(r=>TX.push(mk(ym,r,id++))));
+  applyOverrides();
+  const ms=months(); if(!ms.includes(SEL)) SEL=ms[ms.length-1];
+  $('upload').hidden = true;
+  render();
+}
+async function wipeAll(){
+  WIPE=false;
+  try{
+    for (const ym of Object.keys(MONTHROWS||{})) await DB.doc('months/'+ym).delete();
+    await DB.doc('settings/overrides').delete();
+    OVR={}; NOTE='';
+  }catch(e){ NOTE='Could not delete everything. Try again.'; render(); }
+}
+function showUpload(msg){ $('boot').hidden=true; $('upload').hidden=false; if(msg) $('err').textContent=msg; }
+async function startDB(){
+  let c=null; try{ c = window.claude && window.claude.use ? await window.claude.use('db') : null; }catch(e){}
+  if (!c){ if(!booted){ booted=true; showUpload(''); $('subtitle').textContent='Not signed in, so nothing can be saved. You can still look at a CSV on this screen.'; } return; }
+  DB = c;
+  const timer = setTimeout(()=>{ if(!booted){ booted=true; showUpload('Saved data is slow to load. You can still add a CSV on this screen.'); } }, 10000);
+  DB.collection('months').onSnapshot(snap=>{
+    clearTimeout(timer); booted=true; MONTHROWS={};
+    snap.docs.forEach(d=>{ const v=d.data(); if (v && v.ym) MONTHROWS[v.ym]=v.rows||[]; });
+    rebuildFromDB();
+  }, ()=>{ clearTimeout(timer); if(!booted){ booted=true; showUpload('Could not load saved data.'); } });
+  DB.doc('settings/overrides').onSnapshot(sn=>{
+    OVR = sn.exists ? (sn.data().map||{}) : {};
+    if (MONTHROWS) rebuildFromDB();
+  }, ()=>{});
+}
+
+/* ---------- loading files ---------- */
+async function load(text, demo){
   try{
     $('err').textContent='';
     const r = toTransactions(text);
-    TX = r.tx; IS_DEMO = !!demo; if (!demo) applyOverrides();
-    const ms = months(); SEL = ms[ms.length-1]; CATSEL=null;
-    render();
-    if (r.skipped) $('subtitle').textContent += `, ${r.skipped} unreadable rows skipped`;
-  }catch(err){ $('err').textContent = err.message; $('upload').hidden=false; $('app').hidden=true; }
+    if (demo || !DB){
+      TX = r.tx; IS_DEMO = !!demo; if (!demo) applyOverrides();
+      const ms = months(); SEL = ms[ms.length-1]; CATSEL=null; NOTE=''; $('upload').hidden=true;
+      render();
+      if (r.skipped) $('subtitle').textContent += `, ${r.skipped} unreadable rows skipped`;
+      return;
+    }
+    IS_DEMO=false; $('err').textContent='Saving…';
+    const res = await saveImport(r.tx);
+    $('err').textContent='';
+    NOTE = res.added ? `Added ${res.added} new transaction${res.added>1?'s':''} across ${res.months} month${res.months>1?'s':''}.${r.skipped?` ${r.skipped} unreadable rows skipped.`:''}` : 'Nothing new in that file. Everything in it was already saved.';
+    $('upload').hidden=true;
+    const ms=Object.keys(MONTHROWS||{}).sort(); if (ms.length) SEL = [...new Set(r.tx.map(t=>t.ym))].sort().pop();
+    rebuildFromDB(); if (!TX.length) render();
+  }catch(err){ $('err').textContent = err.message; $('upload').hidden=false; }
 }
 function readFile(f){ if(!f) return; const fr=new FileReader(); fr.onload=()=>load(String(fr.result),false); fr.onerror=()=>{$('err').textContent='Could not read that file.';}; fr.readAsText(f); }
-$('file').addEventListener('change', e=>readFile(e.target.files[0]));
+$('file').addEventListener('change', e=>{ readFile(e.target.files[0]); e.target.value=''; });
 const drop=$('drop');
 ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
 ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
 drop.addEventListener('drop', e=>readFile(e.dataTransfer.files[0]));
-$('btn-new').addEventListener('click', ()=>{ $('app').hidden=true; $('upload').hidden=false; $('btn-new').hidden=true; $('file').value=''; $('subtitle').textContent='Drop in a bank statement to see where the money went.'; });
-$('btn-demo').addEventListener('click', ()=>load(demoCSV(), true));
+$('btn-new').addEventListener('click', ()=>{ const u=$('upload'); u.hidden=!u.hidden; if(!u.hidden) u.scrollIntoView({behavior:'smooth'}); });
+$('btn-demo').addEventListener('click', ()=>{
+  if (IS_DEMO){ IS_DEMO=false; TX=[]; if (DB && MONTHROWS && Object.keys(MONTHROWS).length) rebuildFromDB(); else { $('app').hidden=true; showUpload(''); $('btn-new').hidden=true; $('btn-demo').textContent='Try example data'; $('subtitle').textContent='Drop in a bank statement to see where the money went.'; } return; }
+  load(demoCSV(), true);
+});
+startDB();
 
 /* ---------- example data (made up, in NatWest export format) ---------- */
 function demoCSV(){
