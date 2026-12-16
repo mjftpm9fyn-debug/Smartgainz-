@@ -565,7 +565,7 @@ function budgetHTML(A){
     <div class="muted small" style="margin:2px 0 8px">${gbp(inc)} goes in each month and bills take about ${gbp(bills)}, which leaves <b>${gbp(pot)}</b> to spend. This is the plan, not the bank balance. It counts the £2,000 as if it had arrived.</div>
     <div style="display:flex;justify-content:space-between;gap:8px"><b>${gbp(spent)} spent so far</b><span class="num ${left<0?'up':''}">${left<0?gbp(-left)+' over plan':gbp(left)+' left in the plan'}</span></div>
     <div class="bar ${cls}" role="img" aria-label="${gbp(spent)} spent of ${gbp(pot)}"><i style="width:${Math.min(100,Math.max(0,spent/pot*100))}%"></i></div>
-    ${planned>0?`<div class="muted small" style="margin-top:6px">Planned: ${gbp(planned)} on groceries, takeaways and days out, with ${gbp(cont)} kept spare for contingency. Everything that is not a bill counts here.</div>`:''}</section>`;
+    ${planned>0?`<div class="muted small" style="margin-top:6px">Planned: ${gbp(planned)} on groceries, takeaways and days out${cont>=5?`, with ${gbp(cont)} kept spare`:(cont>-5?', so nothing is kept spare':`, which is ${gbp(-cont)} more than the plan allows`)}. Everything that is not a bill counts here.</div>`:''}</section>`;
 }
 
 function render(){
