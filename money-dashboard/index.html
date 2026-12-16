@@ -357,7 +357,8 @@ function analyse(ym){
   const daysLeft = complete ? 0 : dim(ym)-asOfDay;
   const varSoFar = Math.max(0, spend - paidBillsTotal);
   const varPerDay = asOfDay ? varSoFar/asOfDay : 0;
-  const expectedIncome = (!complete && prior.length && income < priorIncomeAvg*0.5) ? priorIncomeAvg : income;
+  const planInc = PREFS.income || 0;
+  const expectedIncome = complete ? income : (planInc || ((prior.length && income < priorIncomeAvg*0.5) ? priorIncomeAvg : income));
   const projSpend = spend + remainingTotal + varPerDay*daysLeft;
   const projected = complete ? income - spend : expectedIncome - projSpend;
   const incBase = expectedIncome || priorIncomeAvg || 0;
@@ -449,10 +450,10 @@ function billGridHTML(A){
 }
 
 /* ---------- preferences (one-offs and targets, shared) ---------- */
-let PREFS = {oneoffs:[], targets:[]}, ONE = new Set();
+let PREFS = {oneoffs:[], targets:[], income:0}, ONE = new Set();
 function setPrefs(p){
   p = p || {};
-  PREFS = {oneoffs: Array.isArray(p.oneoffs)?p.oneoffs:[], targets: Array.isArray(p.targets)?p.targets:[]};
+  PREFS = {oneoffs: Array.isArray(p.oneoffs)?p.oneoffs:[], targets: Array.isArray(p.targets)?p.targets:[], income: typeof p.income==='number'?p.income:0};
   ONE = new Set(PREFS.oneoffs);
 }
 try { const lp = JSON.parse(localStorage.getItem('jmd-prefs')||'null'); if (lp) setPrefs(lp); } catch(e){}
@@ -463,6 +464,7 @@ function savePrefs(){
   else { try { localStorage.setItem('jmd-prefs', JSON.stringify(PREFS)); } catch(e){} }
 }
 const oid = t => `${t.ym}|${t.day}|${t.type}|${t.desc}|${t.amt.toFixed(2)}`;
+const tlabel = c => c==='Eating out' ? 'Days out (eating out)' : c;
 const tgt = c => { const r = PREFS.targets.find(x=>x.c===c); return r ? r.v : 0; };
 
 /* ---------- render ---------- */
@@ -516,7 +518,8 @@ function targetsHTML(A){
   let h = `<section class="card" aria-labelledby="tgh"><div class="head"><h2 id="tgh">Monthly targets</h2><button class="btn" id="edit-t" type="button">${EDITT?'Done':(rows.length?'Change targets':'Set targets')}</button></div>`;
   if (EDITT){
     h += `<div class="muted small" style="margin:4px 0 8px">Type the most you want to spend each month. Leave it empty for no target. Typical is what you actually spent in recent full months.</div>`;
-    h += TARGETABLE.map(c=>`<div class="trow"><label for="t-${c.replace(/\W/g,'')}">${esc(c)}</label><span class="muted small">Typical ${gbp(typical(c))}</span><span>£ <input type="number" inputmode="numeric" min="0" step="10" id="t-${c.replace(/\W/g,'')}" data-t="${esc(c)}" value="${tgt(c)||''}" style="width:90px"></span></div>`).join('');
+    h += TARGETABLE.map(c=>`<div class="trow"><label for="t-${c.replace(/\W/g,'')}">${esc(tlabel(c))}</label><span class="muted small">Typical ${gbp(typical(c))}</span><span>£ <input type="number" inputmode="numeric" min="0" step="10" id="t-${c.replace(/\W/g,'')}" data-t="${esc(c)}" value="${tgt(c)||''}" style="width:90px"></span></div>`).join('');
+    h += `<div class="trow"><label for="t-income">Money going in each month</label><span class="muted small">Both of you</span><span>£ <input type="number" inputmode="numeric" min="0" step="50" id="t-income" data-income="1" value="${PREFS.income||''}" style="width:90px"></span></div>`;
     h += `<button class="btn primary" id="use-sugg" type="button" style="margin-top:10px">Fill in suggested targets</button>`;
   } else if (!rows.length){
     const sg = TARGETABLE.map(c=>({c,v:suggest(c)})).filter(x=>x.v>0);
@@ -527,12 +530,25 @@ function targetsHTML(A){
       const over = r.spent > r.t, ahead = !over && r.spent > r.t*frac*1.15 && !A.complete;
       const cls = over?'bad':ahead?'warn':'good';
       const word = over ? `${gbp(r.spent-r.t)} over` : `${gbp(r.t-r.spent)} left`;
-      return `<div class="trow2"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(r.c)}</b><span class="num">${gbp(r.spent)} of ${gbp(r.t)}</span></div>
+      return `<div class="trow2"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(tlabel(r.c))}</b><span class="num">${gbp(r.spent)} of ${gbp(r.t)}</span></div>
         <div class="bar ${cls}" role="img" aria-label="${esc(r.c)}: ${gbp(r.spent)} of ${gbp(r.t)}"><i style="width:${Math.min(100,r.spent/r.t*100)}%"></i></div>
         <div class="small ${over?'up':ahead?'':'muted'}">${word}${ahead?'. Spending a bit faster than the month is passing.':''}</div></div>`;
     }).join('');
   }
   return h + `</section>`;
+}
+
+function budgetHTML(A){
+  const inc = PREFS.income||0; if (!inc || A.prior.length<2 || !A.bills.length) return '';
+  const bills = sum(A.bills.map(b=>b.expected)), pot = inc - bills;
+  const spent = Math.max(0, A.spend - A.paidBillsTotal), left = pot - spent;
+  const planned = sum(TARGETABLE.map(tgt)), cont = pot - planned, frac = A.complete ? 1 : A.asOfDay/dim(A.ym);
+  const cls = left<0 ? 'bad' : (!A.complete && spent > pot*frac*1.15 ? 'warn' : 'good');
+  return `<section class="card" aria-labelledby="bgt"><h2 id="bgt">Spending money</h2>
+    <div class="muted small" style="margin:2px 0 8px">${gbp(inc)} goes in each month and bills take about ${gbp(bills)}, which leaves <b>${gbp(pot)}</b> to spend.</div>
+    <div style="display:flex;justify-content:space-between;gap:8px"><b>${gbp(spent)} spent so far</b><span class="num ${left<0?'up':''}">${left<0?gbp(-left)+' over':gbp(left)+' left'}</span></div>
+    <div class="bar ${cls}" role="img" aria-label="${gbp(spent)} spent of ${gbp(pot)}"><i style="width:${Math.min(100,Math.max(0,spent/pot*100))}%"></i></div>
+    ${planned>0?`<div class="muted small" style="margin-top:6px">Planned: ${gbp(planned)} on groceries, takeaways and days out, with ${gbp(cont)} kept spare for contingency. Everything that is not a bill counts here.</div>`:''}</section>`;
 }
 
 function render(){
@@ -557,7 +573,8 @@ function render(){
     </section>`;
     h += `<details class="card small"><summary>How is this worked out?</summary><p class="muted">${A.complete
       ? `Money in was ${gbp(A.income)} and money spent was ${gbp(A.spend)}.`
-      : `So far ${gbp(A.spend)} has been spent. About ${gbp(A.remainingTotal)} of regular bills are still to come, and everyday spending is running at about ${gbp(A.varPerDay)} a day, so roughly ${gbp(A.varPerDay*A.daysLeft)} more by the end of the month. Money in is assumed to be about ${gbp(A.expectedIncome)}${A.expectedIncome!==A.income?', like previous months':''}. Moving money between your own accounts is not counted as spending or income.`}</p></details>`;
+      : `So far ${gbp(A.spend)} has been spent. About ${gbp(A.remainingTotal)} of regular bills are still to come, and everyday spending is running at about ${gbp(A.varPerDay)} a day, so roughly ${gbp(A.varPerDay*A.daysLeft)} more by the end of the month. Money in is assumed to be about ${gbp(A.expectedIncome)}${PREFS.income?', as in your monthly plan':(A.expectedIncome!==A.income?', like previous months':'')}. Moving money between your own accounts is not counted as spending or income.`}</p></details>`;
+    h += budgetHTML(A);
     h += changedHTML(A);
     h += targetsHTML(A);
 
@@ -634,6 +651,7 @@ $('app').addEventListener('change', e=>{
   const el = e.target;
   if (el.id==='cmp-cat' || el.id==='cmp-lfl'){ if(el.id==='cmp-cat') CMP=el.value; else LFL=el.checked; keepScroll(render); return; }
   if (el.id==='pay-cat'){ PAYCAT=el.value; render(); return; }
+  if (el.dataset.income){ PREFS.income = Math.max(0, Math.round(parseFloat(el.value)||0)); savePrefs(); return; }
   if (el.dataset.t){ const v = Math.round(parseFloat(el.value)||0); PREFS.targets = PREFS.targets.filter(x=>x.c!==el.dataset.t); if (v>0) PREFS.targets.push({c:el.dataset.t, v}); savePrefs(); return; }
   if (el.dataset.one){ if (el.checked) ONE.add(el.dataset.one); else ONE.delete(el.dataset.one); savePrefs(); keepScroll(render); return; }
   const s = el.closest('select[data-key]'); if(!s) return;
