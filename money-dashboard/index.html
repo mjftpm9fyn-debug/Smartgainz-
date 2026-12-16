@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Joint money dashboard</title>
-<meta name="claude:search" content="An interactive household money dashboard. You drop in a bank statement CSV and it shows spending by category, bills still to come this month, categories that ran over their usual level, and an overall good or tight verdict. All parsing happens in the browser. Also known as a budget tracker or spending analyser.">
+<meta name="claude:search" content="An interactive household money dashboard with month-by-month comparisons of any spending category. You drop in a bank statement CSV and it shows spending by category, bills still to come this month, categories that ran over their usual level, and an overall good or tight verdict. All parsing happens in the browser. Also known as a budget tracker or spending analyser.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -73,7 +73,15 @@ button{cursor:pointer}
 .months{display:flex;gap:8px;align-items:flex-end;height:170px;overflow-x:auto;padding-bottom:4px}
 .mcol{flex:1 0 64px;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:4px;height:100%;background:none;border:0;padding:0}
 .mbar{background:var(--accent);opacity:.35;border-radius:4px 4px 0 0;min-height:2px;position:relative}
-.mcol[aria-pressed="true"] .mbar{opacity:1}
+.mcol[aria-pressed="true"] .mbar,.mcol.cur .mbar{opacity:1}
+.mcol.static{cursor:default}
+td.chg,th.chg{text-align:right;white-space:nowrap}
+tr.tot td{font-weight:600;border-top:2px solid var(--line)}
+.cmpbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.insight{background:var(--accent-soft);border-radius:8px;padding:10px 12px;margin:12px 0}
+.tbtn{background:none;border:0;padding:0;font-weight:500;text-align:left}
+.tbtn:hover{color:var(--accent);text-decoration:underline}
+.hl{background:var(--warn-soft)}
 .mcol .lbl{font-size:12px;text-align:center}
 .mcol .val{font-size:11px;text-align:center;color:var(--muted)}
 .inc{position:absolute;left:-3px;right:-3px;height:0;border-top:2px solid var(--good)}
@@ -97,6 +105,7 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
 td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
 td.r,th.r{text-align:right}
+.tablewrap td:first-child,.tablewrap th:first-child{position:sticky;left:0;background:var(--card)}
 select{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:3px 6px;max-width:150px}
 .split{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
 @media (max-width:560px){
@@ -159,7 +168,7 @@ const mean = a => a.length ? sum(a)/a.length : 0;
 const median = a => { if(!a.length) return 0; const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
 
 /* ---------- categories ---------- */
-const CATS = ['Income','Housing','Utilities','Insurance','Groceries','Eating out','Transport','Shopping','Subscriptions','Health & fitness','Entertainment','Travel','Cash','Transfers','Other'];
+const CATS = ['Income','Housing','Utilities','Insurance','Groceries','Eating out','Takeaways','Transport','Shopping','Subscriptions','Health & fitness','Entertainment','Travel','Cash','Transfers','Other'];
 const NON_SPEND = new Set(['Income','Transfers']);
 const FIXED = new Set(['Housing','Utilities','Insurance','Subscriptions','Health & fitness']);
 const RULES = [
@@ -169,6 +178,7 @@ const RULES = [
   ['Utilities', /\b(OCTOPUS|BRITISH GAS|EDF|E\.?ON|OVO|BULB|SCOTTISH POWER|THAMES WATER|SEVERN TRENT|UNITED UTILITIES|ANGLIAN WATER|YORKSHIRE WATER|VIRGIN MEDIA|BT GROUP|BT BROADBAND|SKY|FIBRENEST|BRISTOLWESSEXWATER|BG SERVICES|TALKTALK|PLUSNET|EE|VODAFONE|THREE|O2|GIFFGAFF|TV LICENCE|WATER|ENERGY)\b/],
   ['Insurance', /\b(INSURANCE|AVIVA|ZURICH|ASSURANCE|DIRECT LINE|ADMIRAL|LV=|LEGAL & GENERAL|CHURCHILL|HASTINGS)\b/],
   ['Groceries', /\b(TESCO|SAINSBURY|ASDA|MORRISONS|ALDI|LIDL|WAITROSE|OCADO|CO-?OP|M&S FOOD|ICELAND|SPAR|MARKS & SPENCER SIMPLY|FARMFOODS)\b/],
+  ['Takeaways', /\b(DELIVEROO|UBER EATS|JUST EAT|DOMINO|TAKEAWAY|KEBAB|DONER|PIZZA|KFC|MCDONALD|BURGER|GRILLS|CHOPSTIX|FISH & CHIP|CHIPPY|CHINESE|CURRY|INDIAN)\b/],
   ['Eating out', /\b(DELIVEROO|UBER EATS|JUST EAT|NANDO|PRET|STARBUCKS|COSTA|GREGGS|MCDONALD|KFC|BURGER|PIZZA|WAGAMAMA|DOMINO|RESTAURANT|TAVERNA|CAFE|COFFEE|PUB|BAR|TAKEAWAY|WETHERSPOON|DISHOOM|ITSU)\b/],
   ['Transport', /\b(TFL|TRAINLINE|NATIONAL RAIL|UBER|BOLT|SHELL|BP|ESSO|TEXACO|PETROL|FUEL|PARKING|NCP|RINGGO|DVLA|HALFORDS|LNER|AVANTI|GWR)\b/],
   ['Subscriptions', /\b(NETFLIX|SPOTIFY|DISNEY|PRIME VIDEO|AMAZON PRIME|APPLE\.COM|ICLOUD|YOUTUBE|NOW TV|AUDIBLE|GOOGLE|DROPBOX|PATREON|MICROSOFT|OPENAI|ANTHROPIC)\b/],
@@ -287,7 +297,8 @@ function analyse(ym){
       const perMonth = list.length / mset.size;
       const amts = list.map(t=>-t.amt), lo=Math.min(...amts), hi=Math.max(...amts);
       const fixedCat = ['Housing','Utilities','Insurance','Subscriptions','Health & fitness'].includes(list[0].cat);
-      const steady = hi/lo <= (fixedCat?1.6:1.2);
+      const days = list.map(t=>t.day), tight = hi/lo <= 1.03 && Math.max(...days)-Math.min(...days) <= 3;
+      const steady = fixedCat ? hi/lo <= 1.6 : tight;
       const enough = mset.size >= Math.min(2, prior.length) && mset.size >= 2;
       if (enough && steady && perMonth<=2.01 && (fixedCat || mset.size>=prior.length)){
         const cur = inM.filter(t=>t.key===key && t.amt<0);
@@ -331,6 +342,82 @@ function analyse(ym){
   const top = [...inM].filter(t=>spendOf(t)>0).sort((a,b)=>spendOf(b)-spendOf(a)).slice(0,5);
   return {ym, ms, prior, inM, byCat, spend, income, baseline, priorSpendAvg, priorIncomeAvg, bills, remaining, remainingTotal, paidBillsTotal,
     flags, complete, asOfDay, daysLeft, projected, projSpend, expectedIncome, level, headline, top, monthSpend, monthIncome, asOfDate, varPerDay};
+}
+
+/* ---------- comparisons ---------- */
+let CMP='ALL', LFL=true;
+const predOf = sel => t => { if (NON_SPEND.has(t.cat)) return false; if (sel==='ALL') return true; if (sel==='EVERYDAY') return !FIXED.has(t.cat); if (sel==='FIXED') return FIXED.has(t.cat); return t.cat===sel; };
+const cmpLabel = sel => ({ALL:'All spending',EVERYDAY:'Everyday spending (not bills)',FIXED:'Bills and fixed costs'}[sel]||sel);
+const winOf = A => A.ms.slice(0, A.ms.indexOf(A.ym)+1).slice(-6);
+const chgTxt = (a,b) => { if(!b && !a) return '–'; const d=a-b; if (Math.abs(d)<0.5) return 'same'; const p = b? ` (${d>0?'+':''}${Math.round(d/b*100)}%)` : ''; return `${d>0?'+':'-'}${gbp(Math.abs(d))}${p}`; };
+const chgCls = (a,b) => { const d=a-b; if (Math.abs(d)<0.5) return 'muted'; return d>0?'up':'down'; };
+
+function compareHTML(A){
+  const ms = winOf(A); if (ms.length<2) return '';
+  const partial=!A.complete, cut=(partial&&LFL)?A.asOfDay:31, pred=predOf(CMP);
+  const val = m => sum(TX.filter(t=>t.ym===m && t.day<=cut && pred(t)).map(spendOf));
+  const vals = ms.map(val), max = Math.max(...vals,1);
+  const cur = vals[vals.length-1], prev = vals[vals.length-2], avg = mean(vals.slice(0,-1));
+  const dPrev = cur-prev, dAvg = cur-avg, pm = ms[ms.length-2];
+  const scope = partial && LFL ? ` (first ${cut} days of each month)` : '';
+  let insight = `${cmpLabel(CMP)} in ${ymLong(A.ym)}${scope}: <b class="num">${gbp(cur)}</b>. `;
+  insight += Math.abs(dPrev)<0.5 ? `Same as ${ymLong(pm)}. ` : `That is <b class="num ${dPrev>0?'up':'down'}">${gbp(Math.abs(dPrev))} ${dPrev>0?'more':'less'}</b> than ${ymLong(pm)}${prev?` (${Math.round(Math.abs(dPrev)/prev*100)}%)`:''}. `;
+  insight += `The average for the earlier months shown is <b class="num">${gbp(avg)}</b>, so this month is ${Math.abs(dAvg)<0.5?'on it':`<b class="num ${dAvg>0?'up':'down'}">${gbp(Math.abs(dAvg))} ${dAvg>0?'above':'below'}</b>`}.`;
+  const catOpts = CATS.filter(c=>!NON_SPEND.has(c));
+  let h = `<section class="card" aria-labelledby="cmph"><h2 id="cmph">Compare months</h2>
+    <div class="cmpbar" style="margin:8px 0">
+      <label for="cmp-cat" class="small muted">Show</label>
+      <select id="cmp-cat" style="max-width:260px">
+        <option value="ALL" ${CMP==='ALL'?'selected':''}>All spending</option>
+        <option value="EVERYDAY" ${CMP==='EVERYDAY'?'selected':''}>Everyday spending (not bills)</option>
+        <option value="FIXED" ${CMP==='FIXED'?'selected':''}>Bills and fixed costs</option>
+        ${catOpts.map(c=>`<option value="${esc(c)}" ${CMP===c?'selected':''}>${esc(c)}</option>`).join('')}
+      </select>
+      ${partial?`<label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="cmp-lfl" ${LFL?'checked':''}> Like for like: first ${A.asOfDay} days of every month</label>`:''}
+    </div>
+    <div class="insight">${insight}</div>
+    <div class="months" style="height:190px">${ms.map((m,i)=>`<div class="mcol static ${m===A.ym?'cur':''}" role="group" aria-label="${ymLong(m)} ${gbp(vals[i])}">
+        <span class="val num">${gbp(vals[i])}</span>
+        <span class="mbar" style="height:${Math.max(2,vals[i]/max*110)}px"></span>
+        <span class="lbl">${ymLabel(m)}</span>
+        <span class="val ${i? chgCls(vals[i],vals[i-1]):''}">${i? chgTxt(vals[i],vals[i-1]).split(' ')[0] : ''}</span></div>`).join('')}</div>
+    <div class="muted small" style="margin-top:6px">Small figure under each month: change from the month before.</div></section>`;
+  return h;
+}
+
+function gridHTML(A){
+  const ms = winOf(A); if (ms.length<2) return '';
+  const cut = (!A.complete&&LFL)?A.asOfDay:31;
+  const cell = (m,pred) => sum(TX.filter(t=>t.ym===m && t.day<=cut && pred(t)).map(spendOf));
+  const cats = CATS.filter(c=>!NON_SPEND.has(c)).map(c=>({c, v:ms.map(m=>cell(m,predOf(c)))})).filter(r=>r.v.some(x=>Math.abs(x)>=0.5))
+    .sort((a,b)=>b.v[b.v.length-1]-a.v[a.v.length-1]);
+  const flagged = (v,i) => { if(i<1) return false; const a=v[i], b=v[i-1]; return a-b>=25 && (b===0 || a>b*1.25); };
+  const rowHTML = (name, v, attr, cls='') => `<tr class="${cls}"><td>${attr?`<button class="tbtn" type="button" data-cmp="${esc(attr)}">${esc(name)}</button>`:esc(name)}</td>${v.map((x,i)=>`<td class="r num ${flagged(v,i)?'hl':''}">${Math.abs(x)<0.5?'–':gbp(x)}</td>`).join('')}<td class="chg num ${chgCls(v[v.length-1],v[v.length-2])}">${chgTxt(v[v.length-1],v[v.length-2])}</td></tr>`;
+  const all = ms.map(m=>cell(m,predOf('ALL'))), eve = ms.map(m=>cell(m,predOf('EVERYDAY'))), fix = ms.map(m=>cell(m,predOf('FIXED')));
+  return `<section class="card" aria-labelledby="gh"><h2 id="gh">Every category, month by month</h2>
+    <div class="muted small" style="margin:2px 0 8px">${!A.complete&&LFL?`Each month counts only its first ${cut} days, so ${ymLong(A.ym)} is compared fairly. `:''}Shaded cells are at least £25 and a quarter higher than the month before. Select a category name to chart it above.</div>
+    <div class="tablewrap"><table><thead><tr><th>Category</th>${ms.map(m=>`<th class="r">${ymLabel(m)}</th>`).join('')}<th class="chg">Latest change</th></tr></thead><tbody>
+    ${cats.map(r=>rowHTML(r.c,r.v,r.c)).join('')}
+    ${rowHTML('Bills and fixed costs',fix,'FIXED','tot')}
+    ${rowHTML('Everyday spending',eve,'EVERYDAY')}
+    ${rowHTML('All spending',all,'ALL','tot')}
+    </tbody></table></div></section>`;
+}
+
+function billGridHTML(A){
+  const ms = winOf(A);
+  if (ms.length<2 || !A.bills.length) return '';
+  const amt = (b,m) => sum(TX.filter(t=>t.ym===m && t.key===b.key && t.amt<0).map(t=>-t.amt));
+  const rows = A.bills.map(b=>({b, v:ms.map(m=>amt(b,m))}));
+  const tot = ms.map((m,i)=>sum(rows.map(r=>r.v[i])));
+  const last = ms.length-1;
+  const changed = rows.filter(r=>r.v[last]>0 && r.v[last-1]>0 && Math.abs(r.v[last]-r.v[last-1])>=1);
+  return `<section class="card" aria-labelledby="bgh"><h2 id="bgh">Are the bills the same each month?</h2>
+    <div class="muted small" style="margin:2px 0 8px">${changed.length? `<b>${changed.length} bill${changed.length>1?'s':''} changed since ${ymLabel(ms[last-1])}:</b> ${changed.map(r=>esc(r.b.name)).join(', ')}. ` : 'No bill has changed since last month. '}A dash means no payment seen that month${A.complete?'':`; ${ymLong(A.ym)} is still in progress`}.</div>
+    <div class="tablewrap"><table><thead><tr><th>Bill</th>${ms.map(m=>`<th class="r">${ymLabel(m)}</th>`).join('')}<th class="chg">Latest change</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(r.b.name)}</td>${r.v.map((x,i)=>`<td class="r num ${i&&x>0&&r.v[i-1]>0&&Math.abs(x-r.v[i-1])>=1?'hl':''}">${x>0?gbp2(x):'–'}</td>`).join('')}<td class="chg num ${r.v[last]>0&&r.v[last-1]>0?chgCls(r.v[last],r.v[last-1]):'muted'}">${r.v[last]>0&&r.v[last-1]>0?chgTxt(r.v[last],r.v[last-1]).replace(/ \(.*\)/,''):'–'}</td></tr>`).join('')}
+    <tr class="tot"><td>Total of these bills</td>${tot.map(x=>`<td class="r num">${gbp2(x)}</td>`).join('')}<td class="chg num ${chgCls(tot[last],tot[last-1])}">${A.complete?chgTxt(tot[last],tot[last-1]).replace(/ \(.*\)/,''):'–'}</td></tr>
+    </tbody></table></div></section>`;
 }
 
 /* ---------- render ---------- */
@@ -377,6 +464,8 @@ function render(){
         <span class="mbar" style="height:${Math.max(2,s/maxBar*110)}px"></span>
         <span class="lbl">${ymLabel(m)}</span></button>`;}).join('')}</div></section>`;
 
+  h += compareHTML(A) + gridHTML(A);
+
   /* bills */
   h += `<section class="card" aria-labelledby="bh"><h2 id="bh">Bills</h2>`;
   if (A.prior.length<2){
@@ -399,6 +488,7 @@ function render(){
     if (!A.complete) h += `<div class="row" style="grid-template-columns:1fr auto"><b>Still to come this month</b><b class="num">${gbp2(A.remainingTotal)}</b></div>`;
   }
   h += `</section>`;
+  h += billGridHTML(A);
 
   /* overspend + top */
   h += `<div class="split"><section class="card" aria-labelledby="oh"><h2 id="oh">What ran over</h2>
@@ -450,11 +540,13 @@ const ord = n => (n%100>=11&&n%100<=13)?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th'
 /* ---------- events ---------- */
 $('app').addEventListener('click', e=>{
   const m = e.target.closest('[data-m]'); if (m){ SEL=m.dataset.m; CATSEL=null; NOTE=''; render(); return; }
+  const g = e.target.closest('[data-cmp]'); if (g){ CMP=g.dataset.cmp; render(); $('cmph').scrollIntoView({behavior:'smooth',block:'start'}); return; }
   const c = e.target.closest('[data-cat]'); if (c){ CATSEL = CATSEL===c.dataset.cat?null:c.dataset.cat; render(); $('xh').scrollIntoView({behavior:'smooth',block:'start'}); return; }
   if (e.target.id==='clr'){ CATSEL=null; render(); return; }
   if (e.target.id==='wipe'){ if(!WIPE){ WIPE=true; render(); } else wipeAll(); }
 });
 $('app').addEventListener('change', e=>{
+  if (e.target.id==='cmp-cat' || e.target.id==='cmp-lfl'){ if(e.target.id==='cmp-cat') CMP=e.target.value; else LFL=e.target.checked; const y=window.scrollY; render(); window.scrollTo(0,y); return; }
   const s = e.target.closest('select[data-key]'); if(!s) return;
   OVR[s.dataset.key] = s.value;
   TX.forEach(t=>{ if (t.key===s.dataset.key) t.cat = s.value; });
