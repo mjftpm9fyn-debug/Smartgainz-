@@ -195,25 +195,25 @@ const mean = a => a.length ? sum(a)/a.length : 0;
 const median = a => { if(!a.length) return 0; const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
 
 /* ---------- categories ---------- */
-const CATS = ['Income','Housing','Utilities','Insurance','Groceries','Eating out','Takeaways','Transport','Shopping','Subscriptions','Health & fitness','Entertainment','Travel','Cash','Transfers','Other'];
+const CATS = ['Income','Housing','Utilities','Insurance','Groceries','Takeaways & eating out','Transport','Clothes & treats','Days out & kids','Subscriptions','Health & fitness','Travel','Cash','Transfers','Other'];
+const RENAME = {'Eating out':'Takeaways & eating out','Takeaways':'Takeaways & eating out','Shopping':'Clothes & treats','Entertainment':'Days out & kids'};
 const NON_SPEND = new Set(['Income','Transfers']);
 const FIXED = new Set(['Housing','Utilities','Insurance','Subscriptions','Health & fitness']);
 const RULES = [
-  ['Transfers', /\b((FROM|TO) A\/C|TRANSFER|TFR|SAVINGS|ISA|FLEX SAVER|OWN ACCOUNT|CREDIT CARD|AMEX|BARCLAYCARD|MBNA|CAPITAL ONE|VANQUIS)\b/],
+  ['Transfers', /\b(GEORGIA|(FROM|TO) A\/C|TRANSFER|TFR|SAVINGS|ISA|FLEX SAVER|OWN ACCOUNT|CREDIT CARD|AMEX|BARCLAYCARD|MBNA|CAPITAL ONE|VANQUIS)\b/],
   ['Income', /\b(SALARY|PAYROLL|WAGES|HMRC TAX CREDIT|CHILD BENEFIT|UNIVERSAL CREDIT|PENSION)\b/],
-  ['Housing', /\b(RENT|MORTGAGE|COUNCIL TAX|[A-Z]+ COUNCIL|NATIONWIDE B S|HALIFAX|LANDLORD|LETTING|ESTATE AGENT|HOMES? LTD)\b/],
+  ['Housing', /\b(RENT|MORTGAGE|COUNCIL TAX|[A-Z]+ COUNCIL|NATIONWIDE B S|TRINITY ESTATES|HALIFAX|LANDLORD|LETTING|ESTATE AGENT|HOMES? LTD)\b/],
   ['Utilities', /\b(OCTOPUS|BRITISH GAS|EDF|E\.?ON|OVO|BULB|SCOTTISH POWER|THAMES WATER|SEVERN TRENT|UNITED UTILITIES|ANGLIAN WATER|YORKSHIRE WATER|VIRGIN MEDIA|BT GROUP|BT BROADBAND|SKY|FIBRENEST|BRISTOLWESSEXWATER|BG SERVICES|TALKTALK|PLUSNET|EE|VODAFONE|THREE|O2|GIFFGAFF|TV LICENCE|WATER|ENERGY)\b/],
   ['Insurance', /\b(INSURANCE|AVIVA|ZURICH|ASSURANCE|DIRECT LINE|ADMIRAL|LV=|LEGAL & GENERAL|CHURCHILL|HASTINGS)\b/],
-  ['Groceries', /\b(TESCO|SAINSBURY|ASDA|MORRISONS|ALDI|LIDL|WAITROSE|OCADO|CO-?OP|M&S FOOD|ICELAND|SPAR|MARKS & SPENCER SIMPLY|FARMFOODS)\b/],
-  ['Takeaways', /\b(DELIVEROO|UBER EATS|JUST EAT|DOMINO|TAKEAWAY|KEBAB|DONER|PIZZA|KFC|MCDONALD|BURGER|GRILLS|CHOPSTIX|FISH & CHIP|CHIPPY|CHINESE|CURRY|INDIAN)\b/],
-  ['Eating out', /\b(DELIVEROO|UBER EATS|JUST EAT|NANDO|PRET|STARBUCKS|COSTA|GREGGS|MCDONALD|KFC|BURGER|PIZZA|WAGAMAMA|DOMINO|RESTAURANT|TAVERNA|CAFE|COFFEE|PUB|BAR|TAKEAWAY|WETHERSPOON|DISHOOM|ITSU)\b/],
-  ['Transport', /\b(TFL|TRAINLINE|NATIONAL RAIL|UBER|BOLT|SHELL|BP|ESSO|TEXACO|PETROL|FUEL|PARKING|NCP|RINGGO|DVLA|HALFORDS|LNER|AVANTI|GWR)\b/],
-  ['Subscriptions', /\b(NETFLIX|SPOTIFY|DISNEY|PRIME VIDEO|AMAZON PRIME|APPLE\.COM|ICLOUD|YOUTUBE|NOW TV|AUDIBLE|GOOGLE|DROPBOX|PATREON|MICROSOFT|OPENAI|ANTHROPIC)\b/],
+  ['Groceries', /\b(TESCO|SAINSBURYS?|ASDA|MORRISONS|ALDI|LIDL|WAITROSE|OCADO|CO-?OP|M&S FOOD|ICELAND|SPAR|MARKS & SPENCER SIMPLY|FARMFOODS)\b/],
+  ['Takeaways & eating out', /\b(DELIVEROO|UBER EATS|JUST EAT|DOMINOS?|TAKEAWAY|KEBAB|DONER|PIZZA|KFC|MCDONALD|BURGER|GRILLS|CHOPSTIX|FISH & CHIP|CHIPPY|CHINESE|CURRY|INDIAN|NANDO|PRET|STARBUCKS|COSTA|GREGGS|WAGAMAMA|RESTAURANT|TAVERNA|CAFE|COFFEE|PUB|BAR|WETHERSPOON|DISHOOM|ITSU|THE CORK|GREENE KING|WISHING WELL|SUMUP|ZETTLE_|STUDLEY GRANGE|UPPER CRUST|SPUDBROS|GOURMET DONUT|CARDIFF WEST)\b/],
+  ['Transport', /\b(TFL|TRAINLINE|NATIONAL RAIL|UBER|BOLT|SHELL|BP|ESSO|TEXACO|PETROL|FUEL|PARKING|RONTEC|MIPERMIT|NCP|RINGGO|DVLA|HALFORDS|LNER|AVANTI|GWR)\b/],
+  ['Subscriptions', /\b(RING MULTI PLAN|NETFLIX|SPOTIFY|DISNEY|PRIME VIDEO|AMAZON PRIME|APPLE\.COM|ICLOUD|YOUTUBE|NOW TV|AUDIBLE|GOOGLE|DROPBOX|PATREON|MICROSOFT|OPENAI|ANTHROPIC)\b/],
   ['Health & fitness', /\b(GYM|PUREGYM|THE GYM|DAVID LLOYD|BOOTS|SUPERDRUG|PHARMACY|DENTAL|DENTIST|OPTICIAN|SPECSAVERS|NHS|FITNESS)\b/],
-  ['Entertainment', /\b(CINEMA|ODEON|VUE|CINEWORLD|STEAM|PLAYSTATION|XBOX|NINTENDO|TICKETMASTER|SEE TICKETS|THEATRE|BOWLING)\b/],
-  ['Travel', /\b(POST OFFICE TRAVEL|RYANAIR|EASYJET|BRITISH AIRWAYS|JET2|BOOKING\.COM|AIRBNB|HOTEL|EXPEDIA|TUI)\b/],
+  ['Days out & kids', /\b(LEGOLAND|WOOKEY HOLE|JUNGLE KINGDOM|SMYTHS|DUCKLINGS|KIDDYCARS|ROWDEY COW|WHITEHALL GARDEN|CINEMA|ODEON|VUE|CINEWORLD|STEAM|PLAYSTATION|XBOX|NINTENDO|TICKETMASTER|SEE TICKETS|THEATRE|BOWLING)\b/],
+  ['Travel', /\b(PSAROTAVERNA|SARIKAS|MPITOS|VRACHIDIS|SCHOINARAKIS|SOTIROGLOU|LYPIMENOS|PASCHALIS|POST OFFICE TRAVEL|RYANAIR|EASYJET|BRITISH AIRWAYS|JET2|BOOKING\.COM|AIRBNB|HOTEL|EXPEDIA|TUI)\b/],
   ['Cash', /\b(ATM|CASH WITHDRAWAL|CASHPOINT|LINK)\b/],
-  ['Shopping', /\b(AMAZON|AMZN|ARGOS|IKEA|JOHN LEWIS|NEXT|PRIMARK|ZARA|H&M|ASOS|PRETTYLITTLETHING|EBAY|PAYPAL|B&Q|SCREWFIX|CURRYS|APPLE STORE|WILKO|TK MAXX|SPORTS DIRECT|HOMEBASE|DUNELM|THE RANGE)\b/]
+  ['Clothes & treats', /\b(CAVANI|SHEIN|CLARKS|TKMAXX_UK|TKMAXX|VINTED|DESIGNER OUTLET|DUCKIES|TAN.TASTIC|VISTAPRINT|AMAZON|AMZN|ARGOS|IKEA|JOHN LEWIS|NEXT|PRIMARK|ZARA|H&M|ASOS|PRETTYLITTLETHING|EBAY|PAYPAL|B&Q|SCREWFIX|CURRYS|APPLE STORE|WILKO|TK MAXX|SPORTS DIRECT|HOMEBASE|DUNELM|THE RANGE)\b/]
 ];
 function categorise(desc, amt, type){
   const d = desc.toUpperCase();
@@ -290,7 +290,7 @@ let OVR = {};
 try { OVR = JSON.parse(localStorage.getItem('jmd-cat-overrides')||'{}'); } catch(e){}
 const saveOvr = () => { try { localStorage.setItem('jmd-cat-overrides', JSON.stringify(OVR)); } catch(e){} };
 
-function applyOverrides(){ TX.forEach(t => { if (OVR[t.key] && CATS.includes(OVR[t.key])) t.cat = OVR[t.key]; }); }
+function applyOverrides(){ TX.forEach(t => { const v = RENAME[OVR[t.key]] || OVR[t.key]; if (v && CATS.includes(v)) t.cat = v; }); }
 const months = () => [...new Set(TX.map(t=>t.ym))].sort();
 const spendOf = t => (NON_SPEND.has(t.cat) || (typeof ONE!=='undefined' && ONE.has(oid(t)))) ? 0 : -t.amt;
 
@@ -453,7 +453,7 @@ function billGridHTML(A){
 let PREFS = {oneoffs:[], targets:[], income:0}, ONE = new Set();
 function setPrefs(p){
   p = p || {};
-  PREFS = {oneoffs: Array.isArray(p.oneoffs)?p.oneoffs:[], targets: Array.isArray(p.targets)?p.targets:[], income: typeof p.income==='number'?p.income:0};
+  PREFS = {oneoffs: Array.isArray(p.oneoffs)?p.oneoffs:[], targets: Array.isArray(p.targets)?p.targets.map(x=>({c:RENAME[x.c]||x.c, v:x.v})):[], income: typeof p.income==='number'?p.income:0};
   ONE = new Set(PREFS.oneoffs);
 }
 try { const lp = JSON.parse(localStorage.getItem('jmd-prefs')||'null'); if (lp) setPrefs(lp); } catch(e){}
@@ -464,12 +464,12 @@ function savePrefs(){
   else { try { localStorage.setItem('jmd-prefs', JSON.stringify(PREFS)); } catch(e){} }
 }
 const oid = t => `${t.ym}|${t.day}|${t.type}|${t.desc}|${t.amt.toFixed(2)}`;
-const tlabel = c => c==='Eating out' ? 'Days out (eating out)' : c;
+const tlabel = c => c;
 const tgt = c => { const r = PREFS.targets.find(x=>x.c===c); return r ? r.v : 0; };
 
 /* ---------- render ---------- */
 let TAB='now', PAYCAT='ALL', EDITT=false;
-const TARGETABLE = ['Groceries','Takeaways','Eating out','Shopping','Transport'];
+const TARGETABLE = ['Groceries','Takeaways & eating out','Days out & kids','Clothes & treats','Transport'];
 const TABS = [['now','This month'],['compare','Compare'],['bills','Bills'],['pay','Payments']];
 const monthName = ym => MON[+ym.slice(5)-1];
 
