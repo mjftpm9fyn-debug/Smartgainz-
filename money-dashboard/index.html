@@ -750,9 +750,16 @@ async function wipeAll(){
 function showUpload(msg){ $('boot').hidden=true; $('upload').hidden=false; if(msg) $('err').textContent=msg; }
 async function startDB(){
   let c=null; try{ c = window.claude && window.claude.use ? await window.claude.use('db') : null; }catch(e){}
-  if (!c){ if(!booted){ booted=true; showUpload(''); $('subtitle').textContent='Not signed in, so nothing can be saved. You can still look at a CSV on this screen.'; } return; }
+  if (!c){
+    if (!booted){
+      booted=true; $('boot').hidden=false;
+      $('boot').innerHTML = '<div class="card" style="display:flex;flex-direction:column;gap:10px"><h2>Sign in to see your dashboard</h2><p style="margin:0">Your shared figures show up once you are signed in to Claude. Open claude.ai in this same browser, sign in, then open this link again. If you opened the link from a message, copy it into Safari or Chrome instead.</p><button class="btn" id="local-only" type="button" style="align-self:flex-start">Look at a bank file without saving</button></div>';
+      $('local-only').addEventListener('click', ()=>{ $('boot').hidden=true; showUpload(''); $('subtitle').textContent='Not signed in, so nothing is saved. Anything you load stays on this screen only.'; });
+    }
+    return;
+  }
   DB = c;
-  const timer = setTimeout(()=>{ if(!booted){ booted=true; showUpload('Saved data is slow to load. You can still add a CSV on this screen.'); } }, 10000);
+  const timer = setTimeout(()=>{ if(!booted){ booted=true; showUpload('Saved data is slow to load. Check you are signed in to Claude and refresh. You can still add a bank file on this screen.'); } }, 10000);
   DB.collection('months').onSnapshot(snap=>{
     clearTimeout(timer); booted=true; MONTHROWS={};
     snap.docs.forEach(d=>{ const v=d.data(); if (v && v.ym) MONTHROWS[v.ym]=v.rows||[]; });
