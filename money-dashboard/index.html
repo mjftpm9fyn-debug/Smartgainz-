@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Joint money dashboard</title>
+<meta name="claude:search" content="An interactive household money dashboard. You drop in a bank statement CSV and it shows spending by category, bills still to come this month, categories that ran over their usual level, and an overall good or tight verdict. All parsing happens in the browser. Also known as a budget tracker or spending analyser.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one calm ledger column. Verdict first, then bills, then what ran over, then detail. */
+:root{
+  --bg:#f3f5f7; --card:#ffffff; --ink:#18212b; --muted:#5d6b7a; --line:#dde3e9;
+  --accent:#2457c5; --accent-soft:#e3ebfb;
+  --good:#16794f; --good-soft:#dff3e9; --warn:#9a6200; --warn-soft:#fbefd2; --bad:#b3261e; --bad-soft:#fbe3e0;
+  --display:'Bricolage Grotesque',system-ui,sans-serif; --body:'IBM Plex Sans',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10161d; --card:#18212b; --ink:#e8edf2; --muted:#94a3b3; --line:#2a3644;
+    --accent:#7aa2f7; --accent-soft:#1f2c47;
+    --good:#4cc38a; --good-soft:#153326; --warn:#e5b04a; --warn-soft:#38290e; --bad:#ff7b72; --bad-soft:#3d1a18;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10161d; --card:#18212b; --ink:#e8edf2; --muted:#94a3b3; --line:#2a3644;
+  --accent:#7aa2f7; --accent-soft:#1f2c47;
+  --good:#4cc38a; --good-soft:#153326; --warn:#e5b04a; --warn-soft:#38290e; --bad:#ff7b72; --bad-soft:#3d1a18;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--body);padding:20px 16px 64px}
+.wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{font-family:var(--display);margin:0;text-wrap:balance;letter-spacing:-.01em}
+h1{font-size:28px}
+h2{font-size:20px}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+button,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px}
+.head{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;justify-content:space-between}
+.btn{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+:root[data-theme="dark"] .btn.primary{color:#0b1220}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .btn.primary{color:#0b1220}}
+
+/* upload */
+.drop{border:2px dashed var(--line);border-radius:10px;padding:28px 18px;text-align:center;display:flex;flex-direction:column;gap:10px;align-items:center}
+.drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.drop ol{text-align:left;margin:0;padding-left:20px;max-width:560px}
+.privacy{background:var(--accent-soft);border-radius:8px;padding:10px 12px;font-size:13px}
+.demo{background:var(--warn-soft);color:var(--warn);border-radius:8px;padding:8px 12px;font-size:13px;font-weight:500}
+
+/* verdict */
+.verdict{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:start;border-left:6px solid var(--line)}
+.verdict.good{border-left-color:var(--good)} .verdict.tight{border-left-color:var(--warn)} .verdict.bad{border-left-color:var(--bad)}
+.pill{display:inline-block;border-radius:99px;padding:2px 10px;font-size:12px;font-weight:600;white-space:nowrap}
+.pill.good{background:var(--good-soft);color:var(--good)} .pill.tight{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.info{background:var(--accent-soft);color:var(--accent)}
+.big{font-size:34px;font-weight:500;line-height:1.1}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.kpi{display:flex;flex-direction:column;gap:2px}
+.kpi .v{font-size:22px}
+.up{color:var(--bad)} .down{color:var(--good)}
+
+/* months */
+.months{display:flex;gap:8px;align-items:flex-end;height:170px;overflow-x:auto;padding-bottom:4px}
+.mcol{flex:1 0 64px;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:4px;height:100%;background:none;border:0;padding:0}
+.mbar{background:var(--accent);opacity:.35;border-radius:4px 4px 0 0;min-height:2px;position:relative}
+.mcol[aria-pressed="true"] .mbar{opacity:1}
+.mcol .lbl{font-size:12px;text-align:center}
+.mcol .val{font-size:11px;text-align:center;color:var(--muted)}
+.inc{position:absolute;left:-3px;right:-3px;height:0;border-top:2px solid var(--good)}
+
+/* lists */
+.row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,2.4fr) 120px;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.bar{height:10px;background:var(--line);border-radius:5px;position:relative;overflow:hidden}
+.bar>i{position:absolute;inset:0 auto 0 0;background:var(--accent);border-radius:5px}
+.bar.over>i{background:var(--warn)}
+.tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);opacity:.7}
+.catbtn{background:none;border:0;padding:0;text-align:left;font-weight:500}
+.catbtn[aria-pressed="true"]{color:var(--accent);text-decoration:underline}
+.bill{display:grid;grid-template-columns:minmax(0,1.5fr) 90px 110px 190px;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.bill:first-child{border-top:0}
+.bill.paid .nm{color:var(--muted)}
+.flag{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}
+.flag:first-child{border-top:0}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--muted);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.r,th.r{text-align:right}
+select{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:3px 6px;max-width:150px}
+.split{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+@media (max-width:560px){
+  .verdict{grid-template-columns:1fr}
+  .row{grid-template-columns:1fr auto}
+  .bill>*:nth-child(3){display:none}
+  .row .bar{grid-column:1/-1;order:3}
+  .bill{grid-template-columns:1fr auto}
+}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion: no-preference){.bar>i,.mbar{transition:all .25s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <h1>Joint money dashboard</h1>
+      <div class="muted small" id="subtitle">Drop in a bank statement to see where the money went.</div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn" id="btn-demo" type="button">Try example data</button>
+      <button class="btn" id="btn-new" type="button" hidden>Load a different file</button>
+    </div>
+  </div>
+
+  <section id="upload" class="card">
+    <div class="drop" id="drop">
+      <h2>Drop your NatWest CSV here</h2>
+      <div class="muted">or</div>
+      <label class="btn primary" for="file" style="cursor:pointer">Choose a CSV file</label>
+      <input id="file" type="file" accept=".csv,text/csv" hidden>
+      <ol class="small">
+        <li>In NatWest online banking, open the joint account and choose Download or Export transactions.</li>
+        <li>Pick CSV (or Excel CSV) and a range of at least 3 months. More history gives better bill and overspend detection.</li>
+        <li>Drop the file here.</li>
+      </ol>
+      <div class="privacy"><b>Nothing leaves this page.</b> The file is read inside your browser. It is not uploaded, saved or sent to Claude. Close the tab and it is gone. Only category changes you make are remembered on this device.</div>
+    </div>
+    <div id="err" class="up small" style="margin-top:10px" role="alert"></div>
+  </section>
+
+  <div id="app" hidden></div>
+</div>
+
+<script>
+'use strict';
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const gbp = (n, d=0) => (n<0?'-':'') + '£' + Math.abs(n).toLocaleString('en-GB',{minimumFractionDigits:d,maximumFractionDigits:d});
+const gbp2 = n => gbp(n,2);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const ymLabel = ym => MON[+ym.slice(5)-1] + ' ' + ym.slice(2,4).replace(/^/,'’');
+const ymLong = ym => MON[+ym.slice(5)-1] + ' ' + ym.slice(0,4);
+const dim = ym => new Date(+ym.slice(0,4), +ym.slice(5), 0).getDate();
+const sum = a => a.reduce((x,y)=>x+y,0);
+const mean = a => a.length ? sum(a)/a.length : 0;
+const median = a => { if(!a.length) return 0; const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2?s[m]:(s[m-1]+s[m])/2; };
+
+/* ---------- categories ---------- */
+const CATS = ['Income','Housing','Utilities','Insurance','Groceries','Eating out','Transport','Shopping','Subscriptions','Health & fitness','Entertainment','Travel','Cash','Transfers','Other'];
+const NON_SPEND = new Set(['Income','Transfers']);
+const FIXED = new Set(['Housing','Utilities','Insurance','Subscriptions','Health & fitness']);
+const RULES = [
+  ['Transfers', /\b(TRANSFER|TFR|SAVINGS|ISA|FLEX SAVER|OWN ACCOUNT|CREDIT CARD|AMEX|BARCLAYCARD|MBNA|CAPITAL ONE|VANQUIS)\b/],
+  ['Income', /\b(SALARY|PAYROLL|WAGES|HMRC TAX CREDIT|CHILD BENEFIT|UNIVERSAL CREDIT|PENSION)\b/],
+  ['Housing', /\b(RENT|MORTGAGE|COUNCIL TAX|LANDLORD|LETTING|ESTATE AGENT|HOMES? LTD)\b/],
+  ['Utilities', /\b(OCTOPUS|BRITISH GAS|EDF|E\.?ON|OVO|BULB|SCOTTISH POWER|THAMES WATER|SEVERN TRENT|UNITED UTILITIES|ANGLIAN WATER|YORKSHIRE WATER|VIRGIN MEDIA|BT GROUP|BT BROADBAND|SKY|TALKTALK|PLUSNET|EE|VODAFONE|THREE|O2|GIFFGAFF|TV LICENCE|WATER|ENERGY)\b/],
+  ['Insurance', /\b(INSURANCE|AVIVA|DIRECT LINE|ADMIRAL|LV=|LEGAL & GENERAL|CHURCHILL|HASTINGS)\b/],
+  ['Groceries', /\b(TESCO|SAINSBURY|ASDA|MORRISONS|ALDI|LIDL|WAITROSE|OCADO|CO-?OP|M&S FOOD|ICELAND|MARKS & SPENCER SIMPLY|FARMFOODS)\b/],
+  ['Eating out', /\b(DELIVEROO|UBER EATS|JUST EAT|NANDO|PRET|STARBUCKS|COSTA|GREGGS|MCDONALD|KFC|BURGER|PIZZA|WAGAMAMA|RESTAURANT|CAFE|COFFEE|PUB|BAR|TAKEAWAY|WETHERSPOON|DISHOOM|ITSU)\b/],
+  ['Transport', /\b(TFL|TRAINLINE|NATIONAL RAIL|UBER|BOLT|SHELL|BP|ESSO|TEXACO|PETROL|FUEL|PARKING|NCP|RINGGO|DVLA|HALFORDS|LNER|AVANTI|GWR)\b/],
+  ['Subscriptions', /\b(NETFLIX|SPOTIFY|DISNEY|PRIME VIDEO|AMAZON PRIME|APPLE\.COM|ICLOUD|YOUTUBE|NOW TV|AUDIBLE|GOOGLE|DROPBOX|PATREON|MICROSOFT|OPENAI|ANTHROPIC)\b/],
+  ['Health & fitness', /\b(GYM|PUREGYM|THE GYM|DAVID LLOYD|BOOTS|SUPERDRUG|PHARMACY|DENTAL|DENTIST|OPTICIAN|SPECSAVERS|NHS|FITNESS)\b/],
+  ['Entertainment', /\b(CINEMA|ODEON|VUE|CINEWORLD|STEAM|PLAYSTATION|XBOX|NINTENDO|TICKETMASTER|SEE TICKETS|THEATRE|BOWLING)\b/],
+  ['Travel', /\b(RYANAIR|EASYJET|BRITISH AIRWAYS|JET2|BOOKING\.COM|AIRBNB|HOTEL|EXPEDIA|TUI)\b/],
+  ['Cash', /\b(ATM|CASH WITHDRAWAL|CASHPOINT|LINK)\b/],
+  ['Shopping', /\b(AMAZON|AMZN|ARGOS|IKEA|JOHN LEWIS|NEXT|PRIMARK|ZARA|H&M|ASOS|EBAY|PAYPAL|B&Q|SCREWFIX|CURRYS|APPLE STORE|WILKO|TK MAXX|SPORTS DIRECT|HOMEBASE|DUNELM|THE RANGE)\b/]
+];
+function categorise(desc, amt, type){
+  const d = desc.toUpperCase();
+  for (const [c, re] of RULES){ if (re.test(d)) { if (c==='Income' && amt<0) continue; return c; } }
+  if (amt>0) return 'Income';
+  if (/^(ATM|CASH)/i.test(type||'')) return 'Cash';
+  return 'Other';
+}
+function merchantKey(desc){
+  let s = desc.replace(/^['"\s]+/,'').toUpperCase().split(',')[0];
+  s = s.replace(/\bCD \d+\b/g,' ').replace(/\bON \d{1,2} [A-Z]{3}\b/g,' ').replace(/\bVIA APPLE PAY\b/g,' ').replace(/\bREF\b.*$/,' ').replace(/[^A-Z&= ]/g,' ');
+  const w = s.split(/\s+/).filter(x=>x.length>1).slice(0,3);
+  return w.join(' ') || 'UNKNOWN';
+}
+const pretty = k => k.toLowerCase().replace(/\b[a-z]/g, c=>c.toUpperCase()).replace(/\bLtd\b/,'Ltd');
+
+/* ---------- parse ---------- */
+function parseCSV(text){
+  const rows=[]; let row=[], cur='', q=false;
+  text = text.replace(/^\uFEFF/,'');
+  for (let i=0;i<text.length;i++){
+    const c=text[i];
+    if (q){ if (c==='"'){ if (text[i+1]==='"'){cur+='"';i++;} else q=false; } else cur+=c; }
+    else if (c==='"') q=true;
+    else if (c===','){ row.push(cur); cur=''; }
+    else if (c==='\n'||c==='\r'){ if (c==='\r'&&text[i+1]==='\n') i++; row.push(cur); cur=''; if (row.some(x=>x.trim()!=='')) rows.push(row); row=[]; }
+    else cur+=c;
+  }
+  row.push(cur); if (row.some(x=>x.trim()!=='')) rows.push(row);
+  return rows;
+}
+const clean = s => (s||'').replace(/^['"\s]+|['"\s]+$/g,'');
+function parseDate(s){
+  s = clean(s);
+  let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (m){ let y=+m[3]; if (y<100) y+=2000; return new Date(Date.UTC(y,+m[2]-1,+m[1])); }
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
+  m = s.match(/^(\d{1,2}) ([A-Za-z]{3})[a-z]* (\d{4})$/);
+  if (m){ const mi = MON.findIndex(x=>x.toLowerCase()===m[2].toLowerCase()); if (mi>=0) return new Date(Date.UTC(+m[3],mi,+m[1])); }
+  return null;
+}
+const parseMoney = s => { const v = parseFloat(clean(s).replace(/[£,\s]/g,'')); return isNaN(v)?null:v; };
+
+function toTransactions(text){
+  const rows = parseCSV(text);
+  if (rows.length<2) throw new Error('That file looks empty. Export transactions as CSV from NatWest and try again.');
+  let hi = rows.findIndex(r => r.map(x=>clean(x).toLowerCase()).includes('date'));
+  if (hi<0) throw new Error('No Date column found. Use the CSV download from NatWest online banking.');
+  const H = rows[hi].map(x=>clean(x).toLowerCase());
+  const col = (...names) => H.findIndex(h => names.includes(h));
+  const iD=col('date'), iT=col('type'), iDesc=col('description','details','transaction description','memo'),
+        iV=col('value','amount'), iOut=col('paid out','money out','debit'), iIn=col('paid in','money in','credit'), iA=col('account name','account');
+  if (iD<0 || iDesc<0 || (iV<0 && iOut<0 && iIn<0)) throw new Error('Could not find Date, Description and Value columns. Found: ' + H.join(', '));
+  const out=[]; let skipped=0;
+  rows.slice(hi+1).forEach((r,n)=>{
+    const dt = parseDate(r[iD]); if(!dt){ skipped++; return; }
+    let amt = iV>=0 ? parseMoney(r[iV]) : ((parseMoney(r[iIn])||0) - (parseMoney(r[iOut])||0));
+    if (amt===null){ skipped++; return; }
+    const desc = clean(r[iDesc]), type = iT>=0 ? clean(r[iT]) : '';
+    const ym = dt.toISOString().slice(0,7);
+    const key = merchantKey(desc);
+    out.push({id:n, dt, ym, day:dt.getUTCDate(), desc, type, amt, key, acct: iA>=0?clean(r[iA]):'', cat:categorise(desc,amt,type)});
+  });
+  if (!out.length) throw new Error('No transactions could be read from that file.');
+  return {tx: out, skipped};
+}
+
+/* ---------- state ---------- */
+let TX=[], SEL='', CATSEL=null, IS_DEMO=false;
+let OVR = {};
+try { OVR = JSON.parse(localStorage.getItem('jmd-cat-overrides')||'{}'); } catch(e){}
+const saveOvr = () => { try { localStorage.setItem('jmd-cat-overrides', JSON.stringify(OVR)); } catch(e){} };
+
+function applyOverrides(){ TX.forEach(t => { if (OVR[t.key] && CATS.includes(OVR[t.key])) t.cat = OVR[t.key]; }); }
+const months = () => [...new Set(TX.map(t=>t.ym))].sort();
+const spendOf = t => NON_SPEND.has(t.cat) ? 0 : -t.amt;
+
+/* ---------- analysis ---------- */
+function analyse(ym){
+  const ms = months(), idx = ms.indexOf(ym), prior = ms.slice(Math.max(0,idx-3), idx);
+  const inM = TX.filter(t=>t.ym===ym);
+  const lastDay = Math.max(...TX.map(t=>+t.dt));
+  const latest = ms[ms.length-1];
+  const asOfDate = new Date(lastDay);
+  const asOfDay = ym===latest ? asOfDate.getUTCDate() : dim(ym);
+  const complete = ym!==latest || asOfDay>=dim(ym);
+  const byCat = {};
+  inM.forEach(t => { const s=spendOf(t); if (s!==0 || !NON_SPEND.has(t.cat)) byCat[t.cat]=(byCat[t.cat]||0)+s; });
+  Object.keys(byCat).forEach(c=>{ if (NON_SPEND.has(c)) delete byCat[c]; });
+  const spend = sum(Object.values(byCat));
+  const income = sum(inM.filter(t=>t.cat==='Income').map(t=>t.amt));
+  const monthSpend = m => sum(TX.filter(t=>t.ym===m).map(spendOf));
+  const monthIncome = m => sum(TX.filter(t=>t.ym===m&&t.cat==='Income').map(t=>t.amt));
+  const priorSpendAvg = mean(prior.map(monthSpend)), priorIncomeAvg = mean(prior.map(monthIncome));
+  const baseline = {};
+  CATS.forEach(c=>{ if(NON_SPEND.has(c)) return; baseline[c] = mean(prior.map(m=>sum(TX.filter(t=>t.ym===m&&t.cat===c).map(spendOf)))); });
+
+  /* recurring bills */
+  const bills = [];
+  if (prior.length>=2){
+    const groups = {};
+    TX.filter(t=>t.amt<0 && !NON_SPEND.has(t.cat) && prior.includes(t.ym)).forEach(t=>{ (groups[t.key]=groups[t.key]||[]).push(t); });
+    Object.entries(groups).forEach(([key, list])=>{
+      const mset = new Set(list.map(t=>t.ym));
+      const perMonth = list.length / mset.size;
+      const amts = list.map(t=>-t.amt), lo=Math.min(...amts), hi=Math.max(...amts);
+      const fixedCat = ['Housing','Utilities','Insurance','Subscriptions','Health & fitness'].includes(list[0].cat);
+      const steady = hi/lo <= (fixedCat?1.6:1.2);
+      const enough = mset.size >= Math.min(2, prior.length) && mset.size >= 2;
+      if (enough && steady && perMonth<=2.01 && (fixedCat || mset.size>=prior.length)){
+        const cur = inM.filter(t=>t.key===key && t.amt<0);
+        const exp = median(amts), day = Math.round(median(list.map(t=>t.day)));
+        bills.push({key, name:pretty(key), cat:list[0].cat, expected:exp, day: Math.min(day, dim(ym)),
+          paid: cur.length>0, paidAmt: sum(cur.map(t=>-t.amt)), paidDay: cur.length?cur[0].day:null});
+      }
+    });
+    bills.sort((a,b)=>a.day-b.day);
+  }
+  const remaining = complete ? [] : bills.filter(b=>!b.paid);
+  const remainingTotal = sum(remaining.map(b=>b.expected));
+  const paidBillsTotal = sum(bills.filter(b=>b.paid).map(b=>b.paidAmt));
+
+  /* overspend */
+  const frac = complete ? 1 : asOfDay/dim(ym);
+  const flags = [];
+  Object.entries(byCat).forEach(([c,v])=>{
+    const base = baseline[c]||0;
+    if (prior.length===0) return;
+    const expected = FIXED.has(c) ? base : base*frac;
+    const diff = v - expected;
+    if (v>0 && diff>=25 && (expected===0 ? v>=50 : v>expected*1.2)) flags.push({cat:c, spent:v, expected, base, diff, pct: expected? diff/expected : null});
+  });
+  flags.sort((a,b)=>b.diff-a.diff);
+
+  /* verdict */
+  const daysLeft = complete ? 0 : dim(ym)-asOfDay;
+  const varSoFar = Math.max(0, spend - paidBillsTotal);
+  const varPerDay = asOfDay ? varSoFar/asOfDay : 0;
+  const expectedIncome = (!complete && prior.length && income < priorIncomeAvg*0.5) ? priorIncomeAvg : income;
+  const projSpend = spend + remainingTotal + varPerDay*daysLeft;
+  const projected = complete ? income - spend : expectedIncome - projSpend;
+  const incBase = expectedIncome || priorIncomeAvg || 0;
+  let level, headline;
+  if (!incBase){ level = spend>priorSpendAvg*1.1 && prior.length ? 'tight':'good'; headline = 'No income found in this file, so I can only judge spending against your usual level.'; }
+  else if (projected < 0){ level='bad'; headline = complete ? 'You spent more than came in.' : 'On this pace you will finish the month overspent.'; }
+  else if (projected < incBase*0.08){ level='tight'; headline = complete ? 'Just about broke even.' : 'On track, but with very little left over.'; }
+  else { level='good'; headline = complete ? 'You came out ahead.' : 'On track to finish the month with money left over.'; }
+
+  const top = [...inM].filter(t=>spendOf(t)>0).sort((a,b)=>spendOf(b)-spendOf(a)).slice(0,5);
+  return {ym, ms, prior, inM, byCat, spend, income, baseline, priorSpendAvg, priorIncomeAvg, bills, remaining, remainingTotal, paidBillsTotal,
+    flags, complete, asOfDay, daysLeft, projected, projSpend, expectedIncome, level, headline, top, monthSpend, monthIncome, asOfDate, varPerDay};
+}
+
+/* ---------- render ---------- */
+function render(){
+  const A = analyse(SEL), ms = A.ms;
+  const prevM = ms[ms.indexOf(SEL)-1];
+  const prevSpend = prevM ? A.monthSpend(prevM) : null;
+  const dSpend = prevSpend ? (A.spend - prevSpend) : null;
+  const maxBar = Math.max(...ms.map(m=>Math.max(A.monthSpend(m), A.monthIncome(m))), 1);
+  const vLabel = {good:'Looking good', tight:'Tight', bad:'Overspending'}[A.level];
+  const when = A.complete ? ymLong(SEL) : `${ymLong(SEL)}, up to ${A.asOfDay} ${MON[+SEL.slice(5)-1]}`;
+
+  let h = '';
+  if (IS_DEMO) h += `<div class="demo">This is example data, not your accounts. Load your own CSV to see your real numbers.</div>`;
+
+  /* verdict */
+  h += `<section class="card verdict ${A.level}" aria-labelledby="vh">
+    <div><span class="pill ${A.level}">${vLabel}</span></div>
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <h2 id="vh">${esc(A.headline)}</h2>
+      <div class="muted small">${esc(when)}${A.complete ? '' : `, ${A.daysLeft} days to go`}</div>
+      ${A.complete
+        ? `<div>Money in <b class="num">${gbp(A.income)}</b>, money spent <b class="num">${gbp(A.spend)}</b>, leaving <b class="num ${A.income-A.spend<0?'up':'down'}">${gbp(A.income-A.spend)}</b>.</div>`
+        : `<div>Spent so far <b class="num">${gbp(A.spend)}</b>, bills still to come <b class="num">${gbp(A.remainingTotal)}</b>, and everyday spending of about <b class="num">${gbp(A.varPerDay*A.daysLeft)}</b> if you carry on at ${gbp(A.varPerDay)} a day. Estimated left over at month end: <b class="num ${A.projected<0?'up':'down'}">${gbp(A.projected)}</b>${A.expectedIncome!==A.income?` (assuming income of about ${gbp(A.expectedIncome)} like previous months)`:''}.</div>`}
+    </div>
+  </section>`;
+
+  /* kpis */
+  h += `<section class="kpis" aria-label="Summary">
+    <div class="card kpi"><span class="muted small">Spent${A.complete?'':' so far'}</span><span class="v num">${gbp(A.spend)}</span>
+      <span class="small ${dSpend==null?'muted':(dSpend>0?'up':'down')}">${dSpend==null?'No earlier month to compare':`${dSpend>0?'+':''}${gbp(dSpend)} vs ${ymLabel(prevM)} total`}</span></div>
+    <div class="card kpi"><span class="muted small">Money in</span><span class="v num">${gbp(A.income)}</span><span class="small muted">${A.prior.length?`Usual month ${gbp(A.priorIncomeAvg)}`:'Wages and other credits'}</span></div>
+    <div class="card kpi"><span class="muted small">Bills still to come</span><span class="v num">${A.prior.length>=2?gbp(A.remainingTotal):'n/a'}</span><span class="small muted">${A.prior.length>=2?`${A.remaining.length} of ${A.bills.length} regular bills`:'Needs 3+ months of history'}</span></div>
+    <div class="card kpi"><span class="muted small">Usual monthly spend</span><span class="v num">${A.prior.length?gbp(A.priorSpendAvg):'n/a'}</span><span class="small muted">${A.prior.length?`Average of previous ${A.prior.length} month${A.prior.length>1?'s':''}`:'No earlier months'}</span></div>
+  </section>`;
+
+  /* months */
+  h += `<section class="card" aria-labelledby="mh"><h2 id="mh">Month by month</h2>
+    <div class="muted small" style="margin:2px 0 12px">Bars show spending, with money in underneath each one. Pick a month to look at it.</div>
+    <div class="months">${ms.map(m=>{
+      const s=A.monthSpend(m), i=A.monthIncome(m);
+      return `<button class="mcol" type="button" data-m="${m}" aria-pressed="${m===SEL}" aria-label="${ymLong(m)}, spent ${gbp(s)}, money in ${gbp(i)}">
+        <span class="val num">${gbp(s)}<br>in ${gbp(i)}</span>
+        <span class="mbar" style="height:${Math.max(2,s/maxBar*110)}px"></span>
+        <span class="lbl">${ymLabel(m)}</span></button>`;}).join('')}</div></section>`;
+
+  /* bills */
+  h += `<section class="card" aria-labelledby="bh"><h2 id="bh">Bills</h2>`;
+  if (A.prior.length<2){
+    h += `<p class="muted">I spot regular bills by looking for payments that repeat each month, so I need at least three months in the file (this one has ${ms.length}). Download a longer range from NatWest and load it again.</p>`;
+  } else if (!A.bills.length){
+    h += `<p class="muted">No repeating payments found in the previous months.</p>`;
+  } else {
+    h += `<div class="muted small" style="margin:2px 0 8px">Found by matching payments that repeat at a similar amount each month. Expected amount and date are the usual ones.</div>`;
+    h += A.bills.map(b=>{
+      let pill, amt;
+      if (b.paid){ pill = `<span class="pill good">Paid ${b.paidDay} ${MON[+SEL.slice(5)-1]}</span>`; amt = b.paidAmt; }
+      else if (A.complete){ pill = `<span class="pill tight">Not seen this month</span>`; amt = b.expected; }
+      else { const dd=b.day-A.asOfDay; pill = dd>0 ? `<span class="pill info">Due in ${dd} day${dd>1?'s':''}</span>` : `<span class="pill tight">Expected ${b.day} ${MON[+SEL.slice(5)-1]}, not seen yet</span>`; amt=b.expected; }
+      const diff = b.paid ? b.paidAmt-b.expected : 0;
+      return `<div class="bill ${b.paid?'paid':''}"><div><div class="nm">${esc(b.name)}</div><div class="muted small">${esc(b.cat)}, usually around the ${b.day}${ord(b.day)}</div></div>
+        <span class="num">${gbp2(amt)}</span>
+        <span class="small ${diff>1?'up':'muted'}">${b.paid&&Math.abs(diff)>1?(diff>0?'+':'')+gbp2(diff)+' vs usual':''}</span>
+        ${pill}</div>`;
+    }).join('');
+    if (!A.complete) h += `<div class="row" style="grid-template-columns:1fr auto"><b>Still to come this month</b><b class="num">${gbp2(A.remainingTotal)}</b></div>`;
+  }
+  h += `</section>`;
+
+  /* overspend + top */
+  h += `<div class="split"><section class="card" aria-labelledby="oh"><h2 id="oh">What ran over</h2>
+    <div class="muted small" style="margin:2px 0 8px">Categories well above your usual level${A.complete?'':' for this point in the month'}.</div>`;
+  if (!A.prior.length) h += `<p class="muted">Needs at least one earlier month to compare against.</p>`;
+  else if (!A.flags.length) h += `<p><span class="pill good">Nothing stands out</span> Every category is near its usual level.</p>`;
+  else h += A.flags.map(f=>`<div class="flag"><span class="pill bad">Over</span><div><b>${esc(f.cat)}</b>: ${gbp(f.spent)} against ${gbp(f.expected)} usual<br><span class="muted small">${gbp(f.diff)} more${f.pct!=null?` (${Math.round(f.pct*100)}% above)`:' (nothing like this before)'}</span></div></div>`).join('');
+  h += `</section><section class="card" aria-labelledby="th"><h2 id="th">Biggest payments</h2><div class="muted small" style="margin:2px 0 8px">The five largest single payments in ${ymLong(SEL)}.</div>`;
+  h += A.top.length ? A.top.map(t=>`<div class="flag" style="justify-content:space-between"><div><b>${esc(pretty(t.key))}</b><div class="muted small">${t.day} ${MON[+SEL.slice(5)-1]}, ${esc(t.cat)}</div></div><span class="num">${gbp2(spendOf(t))}</span></div>`).join('') : '<p class="muted">No payments this month.</p>';
+  h += `</section></div>`;
+
+  /* categories */
+  const cats = Object.entries(A.byCat).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]);
+  const maxC = Math.max(...cats.map(([c,v])=>Math.max(v, A.baseline[c]||0)), 1);
+  h += `<section class="card" aria-labelledby="ch"><h2 id="ch">Where the money went</h2>
+    <div class="muted small" style="margin:2px 0 8px">Select a category to filter the payments below. The dark tick marks your usual spend there.</div>`;
+  h += cats.map(([c,v])=>{
+    const base=A.baseline[c]||0, over = A.flags.some(f=>f.cat===c);
+    return `<div class="row"><button class="catbtn" type="button" data-cat="${esc(c)}" aria-pressed="${CATSEL===c}">${esc(c)}</button>
+      <div class="bar ${over?'over':''}" role="img" aria-label="${esc(c)} ${gbp(v)}${base?`, usual ${gbp(base)}`:''}"><i style="width:${v/maxC*100}%"></i>${A.prior.length&&base?`<span class="tick" style="left:${base/maxC*100}%"></span>`:''}</div>
+      <span class="num">${gbp(v)} <span class="muted small">${A.spend?Math.round(v/A.spend*100):0}%</span></span></div>`;
+  }).join('') || '<p class="muted">No spending this month.</p>';
+  h += `</section>`;
+
+  /* transactions */
+  let list = A.inM.filter(t=>t.cat!=='Income' || !CATSEL).filter(t=>!CATSEL || t.cat===CATSEL).sort((a,b)=>b.dt-a.dt || b.id-a.id);
+  h += `<section class="card" aria-labelledby="xh"><div class="head"><h2 id="xh">Payments${CATSEL?`: ${esc(CATSEL)}`:''}</h2>${CATSEL?`<button class="btn" id="clr" type="button">Show all categories</button>`:''}</div>
+    <div class="muted small" style="margin:2px 0 8px">Wrong category? Change it and every payment to the same place moves with it. Transfers and income are left out of spending.</div>
+    <div class="tablewrap"><table><thead><tr><th>Date</th><th>Payee</th><th>Category</th><th class="r">Amount</th></tr></thead><tbody>
+    ${list.slice(0,200).map(t=>`<tr><td class="num">${t.day} ${MON[+SEL.slice(5)-1]}</td><td title="${esc(t.desc)}">${esc(pretty(t.key))}</td>
+      <td><select data-key="${esc(t.key)}" aria-label="Category for ${esc(pretty(t.key))}" id="sel-${t.id}">${CATS.map(c=>`<option ${c===t.cat?'selected':''}>${esc(c)}</option>`).join('')}</select></td>
+      <td class="r num ${t.amt>0?'down':''}">${t.amt>0?'+':''}${gbp2(t.amt)}</td></tr>`).join('')}
+    </tbody></table></div>${list.length>200?`<p class="muted small">Showing the first 200 of ${list.length}.</p>`:''}</section>`;
+
+  h += `<p class="muted small">Categories and bills are best guesses from payee names and repeat payments. Check them against your statement before making decisions on the numbers.</p>`;
+
+  $('app').innerHTML = h;
+  $('app').hidden = false;
+  $('upload').hidden = true;
+  $('btn-new').hidden = false;
+  $('subtitle').textContent = `${ms.length} month${ms.length>1?'s':''} loaded, ${TX.length} transactions, ${ymLong(ms[0])} to ${ymLong(ms[ms.length-1])}`;
+}
+const ord = n => (n%100>=11&&n%100<=13)?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th');
+
+/* ---------- events ---------- */
+$('app').addEventListener('click', e=>{
+  const m = e.target.closest('[data-m]'); if (m){ SEL=m.dataset.m; CATSEL=null; render(); return; }
+  const c = e.target.closest('[data-cat]'); if (c){ CATSEL = CATSEL===c.dataset.cat?null:c.dataset.cat; render(); $('xh').scrollIntoView({behavior:'smooth',block:'start'}); return; }
+  if (e.target.id==='clr'){ CATSEL=null; render(); }
+});
+$('app').addEventListener('change', e=>{
+  const s = e.target.closest('select[data-key]'); if(!s) return;
+  OVR[s.dataset.key] = s.value; saveOvr();
+  TX.forEach(t=>{ if (t.key===s.dataset.key) t.cat = s.value; });
+  const y = window.scrollY; render(); window.scrollTo(0,y);
+});
+function load(text, demo){
+  try{
+    $('err').textContent='';
+    const r = toTransactions(text);
+    TX = r.tx; IS_DEMO = !!demo; if (!demo) applyOverrides();
+    const ms = months(); SEL = ms[ms.length-1]; CATSEL=null;
+    render();
+    if (r.skipped) $('subtitle').textContent += `, ${r.skipped} unreadable rows skipped`;
+  }catch(err){ $('err').textContent = err.message; $('upload').hidden=false; $('app').hidden=true; }
+}
+function readFile(f){ if(!f) return; const fr=new FileReader(); fr.onload=()=>load(String(fr.result),false); fr.onerror=()=>{$('err').textContent='Could not read that file.';}; fr.readAsText(f); }
+$('file').addEventListener('change', e=>readFile(e.target.files[0]));
+const drop=$('drop');
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop', e=>readFile(e.dataTransfer.files[0]));
+$('btn-new').addEventListener('click', ()=>{ $('app').hidden=true; $('upload').hidden=false; $('btn-new').hidden=true; $('file').value=''; $('subtitle').textContent='Drop in a bank statement to see where the money went.'; });
+$('btn-demo').addEventListener('click', ()=>load(demoCSV(), true));
+
+/* ---------- example data (made up, in NatWest export format) ---------- */
+function demoCSV(){
+  let seed = 7; const rnd = () => (seed = (seed*16807)%2147483647)/2147483647;
+  const rows = ['Date,Type,Description,Value,Balance,Account Name,Account Number'];
+  const add = (y,m,d,type,desc,val) => rows.push(`${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}/${y},${type},"'${desc}",${val.toFixed(2)},0,"'JOINT ACCOUNT","'00000000"`);
+  const last = {2026:{9:30,10:31,11:30,12:15}};
+  [[9],[10],[11],[12]].forEach(([m])=>{
+    const y=2026, lim=last[y][m], on=(d,f)=>{ if(d<=lim) f(); };
+    on(1,()=>add(y,m,1,'S/O','LETTING AGENT RENT',-1150));
+    on(3,()=>add(y,m,3,'D/D','ADMIRAL INSURANCE,REF 55',-62.4));
+    on(5,()=>add(y,m,5,'D/D','COUNCIL TAX,REF 99',-168));
+    on(12,()=>add(y,m,12,'D/D','OCTOPUS ENERGY LTD,REF 812',-(104+Math.round(rnd()*18))));
+    on(14,()=>add(y,m,14,'D/D','EE LIMITED',-38));
+    on(18,()=>add(y,m,18,'D/D','VIRGIN MEDIA',-45));
+    on(20,()=>add(y,m,20,'POS','NETFLIX.COM',-10.99));
+    on(22,()=>add(y,m,22,'POS','SPOTIFY',-16.99));
+    on(25,()=>add(y,m,25,'D/D','PUREGYM LTD',-39.99));
+    on(27,()=>add(y,m,27,'D/D','THAMES WATER,REF 7',-34));
+    on(28,()=>{ add(y,m,28,'BAC','ACME LTD SALARY',2480); add(y,m,28,'BAC','PARTNER EMPLOYER WAGES',1960); });
+    for (let d=2; d<=lim; d+=3){ const s=['TESCO STORES 3141','SAINSBURYS S/MKTS','ALDI STORES 22','TESCO STORES 3141'][Math.floor(rnd()*4)]; add(y,m,d,'POS',s+' CD 1234',-(28+Math.round(rnd()*42))); }
+    for (let d=4; d<=lim; d+=5){ const k=m===12?1.9:1; add(y,m,d,'POS',['DELIVEROO','NANDOS LONDON','COSTA COFFEE','WAGAMAMA'][Math.floor(rnd()*4)]+' CD 1234',-Math.round((14+rnd()*20)*k*100)/100); }
+    for (let d=3; d<=lim; d+=7) add(y,m,d,'POS','SHELL SERVICE STN',-(46+Math.round(rnd()*14)));
+    for (let d=6; d<=lim; d+=9) add(y,m,d,'POS','TFL TRAVEL CH',-(9+Math.round(rnd()*8)));
+    on(9,()=>add(y,m,9,'POS','AMAZON.CO.UK*2K4',-(m===12?189.99:24.5)));
+    on(16,()=>add(y,m,16,'POS','AMAZON.CO.UK*7L1',-(m===12?64:19.99)));
+    on(21,()=>add(y,m,21,'POS','BOOTS PHARMACY',-12.4));
+    on(10,()=>add(y,m,10,'TFR','TRANSFER TO SAVINGS',-250));
+  });
+  return rows.join('\n');
+}
+</script>
+</body>
+</html>
