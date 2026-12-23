@@ -274,8 +274,17 @@ function mk(cym, r, id){
   if (early) ym = ymAdd(ym,1);
   return {id, dt, ym, cym, cday:r.d, day:early?1:dayIdx(dt, ym), lbl:`${r.d} ${MON[+cym.slice(5)-1]}`, desc:r.s, type:r.t, amt:r.a, key:merchantKey(r.s), cat};
 }
+/* money that comes in and goes straight back out the same day is just moving, not income */
+function passThrough(tx){
+  const outs = tx.filter(t=>t.cat==='Transfers' && t.amt<0);
+  tx.filter(t=>t.cat==='Income' && t.amt>0).forEach(t=>{
+    const i = outs.findIndex(o=>o.cym===t.cym && o.cday===t.cday && Math.abs(o.amt+t.amt)<0.005);
+    if (i>=0){ t.cat='Transfers'; outs.splice(i,1); }
+  });
+}
 function trimPartialFirst(tx){
   if (!tx.length) return tx;
+  passThrough(tx);
   const ms = [...new Set(tx.map(t=>t.ym))].sort(), first = ms[0];
   const min = Math.min(...tx.filter(t=>t.ym===first).map(t=>t.day));
   return (ms.length>1 && min>5) ? tx.filter(t=>t.ym!==first) : tx;
