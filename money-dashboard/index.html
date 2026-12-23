@@ -217,6 +217,8 @@ const RULES = [
 ];
 function categorise(desc, amt, type){
   const d = desc.toUpperCase();
+  /* a big payment in from your other account is your share of the monthly contribution, not just shuffling money */
+  if (amt>=500 && /^FROM A\/C/.test(d)) return 'Income';
   for (const [c, re] of RULES){ if (re.test(d)) { if (c==='Income' && amt<0) continue; return c; } }
   if (amt>0) return 'Income';
   if (/^(ATM|CASH)/i.test(type||'')) return 'Cash';
@@ -270,7 +272,7 @@ function mk(cym, r, id){
   const dt = new Date(Date.UTC(+cym.slice(0,4), +cym.slice(5)-1, r.d)); let ym = periodOf(dt);
   const cat = categorise(r.s, r.a, r.t);
   /* wages that land a few days before payday (paid early for Christmas) belong to the pay month they start */
-  const early = cat==='Income' && r.a>=500 && r.d>=18 && r.d<PAYDAY && cym.slice(5)==='12';
+  const early = cat==='Income' && r.a>=500 && r.d>=22 && r.d<PAYDAY;
   if (early) ym = ymAdd(ym,1);
   return {id, dt, ym, cym, cday:r.d, day:early?1:dayIdx(dt, ym), lbl:`${r.d} ${MON[+cym.slice(5)-1]}`, desc:r.s, type:r.t, amt:r.a, key:merchantKey(r.s), cat};
 }
