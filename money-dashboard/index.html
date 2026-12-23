@@ -267,8 +267,12 @@ const periodOf = dt => { const cal = dt.getUTCFullYear()+'-'+String(dt.getUTCMon
 const dayIdx = (dt, ym) => Math.round((dt - pstart(ym))/864e5) + 1;
 const periodRange = ym => { const a=pstart(ym), b=new Date(+a+(plen(ym)-1)*864e5); return `${a.getUTCDate()} ${MON[a.getUTCMonth()]} to ${b.getUTCDate()} ${MON[b.getUTCMonth()]}`; };
 function mk(cym, r, id){
-  const dt = new Date(Date.UTC(+cym.slice(0,4), +cym.slice(5)-1, r.d)), ym = periodOf(dt);
-  return {id, dt, ym, cym, cday:r.d, day:dayIdx(dt, ym), lbl:`${r.d} ${MON[+cym.slice(5)-1]}`, desc:r.s, type:r.t, amt:r.a, key:merchantKey(r.s), cat:categorise(r.s, r.a, r.t)};
+  const dt = new Date(Date.UTC(+cym.slice(0,4), +cym.slice(5)-1, r.d)); let ym = periodOf(dt);
+  const cat = categorise(r.s, r.a, r.t);
+  /* wages that land a few days before payday (paid early for Christmas) belong to the pay month they start */
+  const early = cat==='Income' && r.a>=500 && r.d>=18 && r.d<PAYDAY && cym.slice(5)==='12';
+  if (early) ym = ymAdd(ym,1);
+  return {id, dt, ym, cym, cday:r.d, day:early?1:dayIdx(dt, ym), lbl:`${r.d} ${MON[+cym.slice(5)-1]}`, desc:r.s, type:r.t, amt:r.a, key:merchantKey(r.s), cat};
 }
 function trimPartialFirst(tx){
   if (!tx.length) return tx;
