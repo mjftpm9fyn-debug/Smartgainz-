@@ -281,7 +281,7 @@
   }
   .suggestion.up{background:rgba(143,160,92,0.15);color:var(--good);}
   .suggestion.hold{background:rgba(62,111,191,0.14);color:#8FB4E8;}
-  .suggestion.start{background:var(--surface-2);color:var(--text-muted);}
+  .suggestion.start{background:none;color:var(--text-muted);padding:0;font-size:12px;margin-bottom:8px;}
 
   .sets{display:flex;flex-direction:column;gap:6px;margin-bottom:8px;}
   .set-row{display:flex;align-items:center;gap:6px;}
@@ -293,7 +293,15 @@
   }
   .set-row input::placeholder{color:var(--text-muted);opacity:0.6;}
   .set-row .x{color:var(--text-muted);font-size:12px;}
-  .set-row .rm{background:transparent;border:none;color:var(--text-muted);font-size:19px;width:36px;height:36px;min-width:36px;display:flex;align-items:center;justify-content:center;cursor:pointer;}
+  .set-row .rm{background:transparent;border:none;color:var(--text-muted);font-size:15px;width:30px;height:36px;min-width:30px;display:flex;align-items:center;justify-content:center;cursor:pointer;opacity:0.7;}
+  .set-row .spacer{visibility:hidden;pointer-events:none;}
+  .set-row .tick-btn{opacity:1;font-size:16px;font-weight:700;color:var(--text-muted);border:1.5px solid var(--border);border-radius:50%;width:28px;height:28px;min-width:28px;align-self:center;margin:0 2px;}
+  .set-row.done .tick-btn{background:var(--good);border-color:var(--good);color:#12131A;}
+  .set-row.done input{border-color:var(--good);background:rgba(143,160,92,0.12);}
+  .template-menu{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 2px;padding-top:10px;border-top:1px solid var(--border);}
+  .template-menu button{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-family:'Work Sans';font-size:13px;font-weight:600;padding:8px 14px;cursor:pointer;}
+  .template-menu button.menu-danger{color:#E0916E;}
+  .plate-line{font-size:15px;font-weight:700;margin:10px 0;color:var(--accent);}
   .set-row .copy-btn{color:var(--accent);font-size:17px;}
   .drop-row input{border-color:rgba(224,145,110,0.4);}
   .drop-row .set-num{color:#E0916E;font-weight:700;}
@@ -385,7 +393,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-2';
+const APP_VERSION = '2026-12-24-3';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -874,6 +882,7 @@ let openMenuExId = null;
 let activeModal = null;
 let sessionOverrides = {};
 let reorderMode = false;
+let openTemplateMenuId = null;
 let sessionExerciseOrder = null;
 let workoutInProgressDay = null;
 let featuredPopup = null;
@@ -1016,7 +1025,8 @@ function saveDraftFromDOM(){
     const warmupRowsEls = document.querySelectorAll(`.warmup-row[data-ex="${ex.id}"]`);
     const warmup = Array.from(warmupRowsEls).map(row=>({
       w: row.querySelector('.w-input').value,
-      r: row.querySelector('.r-input').value
+      r: row.querySelector('.r-input').value,
+      done: row.classList.contains('done') || undefined
     }));
     const setRowsEls = document.querySelectorAll(`#sets-${ex.id} .set-row`);
     const sets = Array.from(setRowsEls).map(row=>{
@@ -1024,10 +1034,11 @@ function saveDraftFromDOM(){
       return {
         w: row.querySelector('.w-input').value,
         r: rInput ? rInput.value : '',
-        failure: row.classList.contains('failure-row') || undefined
+        failure: row.classList.contains('failure-row') || undefined,
+        done: row.classList.contains('done') || undefined
       };
     });
-    const hasAny = warmup.some(s=>s.w || s.r) || sets.some(s=>s.w || s.r || s.failure);
+    const hasAny = warmup.some(s=>s.w || s.r || s.done) || sets.some(s=>s.w || s.r || s.failure || s.done);
     if(hasAny){
       dayData[ex.id] = {warmup, sets};
     }
@@ -1256,7 +1267,7 @@ function getSuggestion(ex){
   if(ex.cardio){
     const log = getLog(ex.id);
     if(!log.length){
-      return {text:`No history yet \u2014 aim for ${ex.duration||20} minutes.`, type:'start'};
+      return {text:`First time: aim for ${ex.duration||20} minutes.`, type:'start'};
     }
     const last = log[log.length-1];
     const totalMin = last.sets.reduce((sum,s)=>sum+(s.duration||0),0);
@@ -1266,7 +1277,7 @@ function getSuggestion(ex){
   const unit = state.unit;
   const inc = ex.increment[unit] !== undefined ? ex.increment[unit] : ex.increment.kg;
   if(!log.length){
-    return {text:`No history yet — pick a weight you can do for ${ex.repMin}\u2013${ex.repMax} reps at ${ex.rir || '1-2'} RIR.`, type:'start'};
+    return {text:`First time: pick a weight for ${ex.repMin}\u2013${ex.repMax} reps.`, type:'start'};
   }
   const last = log[log.length-1];
   const prev = log.length >= 2 ? log[log.length-2] : null;
@@ -2089,6 +2100,19 @@ function renderActiveModal(){
         <button class="cancel" data-action="close-modal">Cancel</button>
       </div>
     `;
+  } else if(activeModal.type === 'plates'){
+    title = 'Plate calculator';
+    const barDefault = state.unit === 'kg' ? 20 : 45;
+    body = `
+      <div style="display:flex;gap:10px;margin-bottom:6px;">
+        <div style="flex:1;"><label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:3px;">Target weight (${state.unit})</label>
+          <input id="plate-weight" type="number" inputmode="decimal" value="${activeModal.weight || ''}" style="width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:7px;color:var(--text);font-size:16px;padding:8px;"></div>
+        <div style="flex:1;"><label style="font-size:11px;color:var(--text-muted);display:block;margin-bottom:3px;">Bar (${state.unit})</label>
+          <input id="plate-bar" type="number" inputmode="decimal" value="${barDefault}" style="width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:7px;color:var(--text);font-size:16px;padding:8px;"></div>
+      </div>
+      <div id="plate-result" class="plate-line"></div>
+      <div class="actions"><button class="cancel" data-action="close-modal">Close</button></div>
+    `;
   } else if(activeModal.type === 'confirm-action'){
     title = activeModal.title || 'Are you sure?';
     body = `
@@ -2170,13 +2194,15 @@ function renderBottomBar(){
       </div>
     `;
   }
-  html += `
+  if(screen !== 'day'){
+    html += `
     <div class="bottom-nav">
       <button class="nav-btn ${screen==='history'?'active':''}" data-action="nav-history">History</button>
       <button class="nav-btn ${workoutActive?'active':''}" data-action="nav-workout">Workouts</button>
       <button class="nav-btn ${screen==='profile'?'active':''}" data-action="nav-profile">Profile</button>
     </div>
   `;
+  }
   html += '</div>';
   return html;
 }
@@ -2201,12 +2227,16 @@ function renderTemplatesScreen(){
       <div class="card template-card" data-action="open-day" data-day="${d.id}">
         <div class="template-head">
           <div class="template-name">${d.name}</div>
-          <div style="display:flex;gap:12px;">
+          <div style="display:flex;gap:14px;">
             <div class="template-edit" data-action="open-exercise-editor" data-day="${d.id}">Edit</div>
-            <div class="template-edit" data-action="duplicate-template" data-day="${d.id}">Duplicate</div>
-            <div class="template-edit" data-action="edit-template" data-day="${d.id}">Rename</div>
+            <div class="template-edit" data-action="toggle-template-menu" data-day="${d.id}" style="font-size:18px;line-height:1;">\u22ef</div>
           </div>
         </div>
+        ${openTemplateMenuId === d.id ? `<div class="template-menu">
+          <button data-action="duplicate-template" data-day="${d.id}">Duplicate</button>
+          <button data-action="edit-template" data-day="${d.id}">Rename</button>
+          <button class="menu-danger" data-action="delete-template-from-edit" data-day="${d.id}">Delete</button>
+        </div>` : ''}
         <div class="template-exercises">${d.exercises.length ? d.exercises.map(e=>e.name).join(', ') : 'No exercises yet'}</div>
         <div class="template-last">${lastDone ? relativeDays(lastDone) : 'Not logged yet'}</div>
       </div>
@@ -2623,7 +2653,7 @@ function sessionEditSetRow(exIdx, setIdx, st, kind){
         <div class="set-num">${setIdx+1}</div>
         <input type="number" inputmode="decimal" class="w-input" value="${st.duration}" style="flex:1;">
         <div class="x">min</div>
-        <button class="rm" data-action="edit-rm-set" data-ex="${exIdx}" data-set="${setIdx}">\u274c</button>
+        <button class="rm" data-action="edit-rm-set" data-ex="${exIdx}" data-set="${setIdx}">\u2715</button>
       </div>
     `;
   }
@@ -2635,7 +2665,7 @@ function sessionEditSetRow(exIdx, setIdx, st, kind){
       <input type="number" inputmode="decimal" class="w-input" value="${st.weight}">
       <div class="x">\u00d7</div>
       <input type="number" inputmode="numeric" class="r-input" value="${st.reps}">
-      <button class="rm" data-action="${removeAction}" data-ex="${exIdx}" data-set="${setIdx}">\u274c</button>
+      <button class="rm" data-action="${removeAction}" data-ex="${exIdx}" data-set="${setIdx}">\u2715</button>
     </div>
   `;
 }
@@ -2970,7 +3000,7 @@ function render(){
     const log = getLog(ex.id);
     const last = log.length ? log[log.length-1] : null;
 
-    let lastLine = 'No sessions logged yet.';
+    let lastLine = '';
     if(last){
       const summary = last.sets.map(s=>`${s.weight}${state.unit}\u00d7${s.reps}`).join('  ');
       lastLine = `Last (${last.date}): ${summary}`;
@@ -2986,12 +3016,14 @@ function render(){
       for(let i=0;i<ex.warmup;i++){
         const dv = draftWarmup[i] || {};
         warmupRows += `
-          <div class="set-row warmup-row" data-ex="${ex.id}" data-warmup="${i}">
+          <div class="set-row warmup-row ${dv.done ? 'done' : ''}" data-ex="${ex.id}" data-warmup="${i}">
             <div class="set-num" data-action="set-num-tap" data-ex="${ex.id}" data-kind="warmup" data-idx="${i}">W${i+1}</div>
             <input type="number" inputmode="decimal" class="w-input" placeholder="${wp[i] || 'wt'}"${dv.w ? ` value="${dv.w}"` : ''}>
             <div class="x">\u00d7</div>
             <input type="number" inputmode="numeric" class="r-input" placeholder="8\u201310"${dv.r ? ` value="${dv.r}"` : ''}>
-            <button class="rm" data-action="rm-warmup" data-ex="${ex.id}">\u274c</button>
+            <div class="rm spacer"></div>
+            <button class="rm tick-btn" data-action="tick-set" title="Mark done">\u2713</button>
+            <button class="rm" data-action="rm-warmup" data-ex="${ex.id}">\u2715</button>
           </div>`;
       }
     }
@@ -3006,7 +3038,7 @@ function render(){
             <div class="set-num">${i+1}</div>
             <input type="number" inputmode="decimal" class="w-input" placeholder="${prevSet?prevSet.duration:(ex.duration||20)}"${dv.w ? ` value="${dv.w}"` : ''} style="flex:1;">
             <div class="x">min</div>
-            <button class="rm" data-action="rm-set" data-ex="${ex.id}">\u274c</button>
+            <button class="rm" data-action="rm-set" data-ex="${ex.id}">\u2715</button>
           </div>`;
       }
     } else {
@@ -3014,26 +3046,28 @@ function render(){
       const prevSet = last && last.sets[i];
       const dv = draftSets[i] || {};
       setRows += `
-        <div class="set-row ${dv.failure ? 'failure-row' : ''}" data-ex="${ex.id}" data-set="${i}">
+        <div class="set-row ${dv.failure ? 'failure-row' : ''} ${dv.done ? 'done' : ''}" data-ex="${ex.id}" data-set="${i}">
           <div class="set-num" data-action="set-num-tap" data-ex="${ex.id}" data-kind="set" data-idx="${i}">${dv.failure ? 'F' : (i+1)}</div>
           <input type="number" inputmode="decimal" class="w-input" placeholder="${prevSet?prevSet.weight:'wt'}"${dv.w ? ` value="${dv.w}"` : ''}>
           <div class="x">\u00d7</div>
           <input type="number" inputmode="numeric" class="r-input" placeholder="${prevSet?prevSet.reps:'reps'}"${dv.r ? ` value="${dv.r}"` : ''}>
-          ${i>0 ? `<button class="rm copy-btn" title="Copy previous set" data-action="copy-set" data-ex="${ex.id}" data-set="${i}">\u2193</button>` : ''}
-          <button class="rm" data-action="rm-set" data-ex="${ex.id}">\u274c</button>
+          ${i>0 ? `<button class="rm copy-btn" title="Copy previous set" data-action="copy-set" data-ex="${ex.id}" data-set="${i}">\u2193</button>` : '<div class="rm spacer"></div>'}
+          <button class="rm tick-btn" data-action="tick-set" title="Mark done">\u2713</button>
+          <button class="rm" data-action="rm-set" data-ex="${ex.id}">\u2715</button>
         </div>`;
     }
     if(ex.dropSet){
       const dropPrev = last && last.dropset;
       const dv = draftSets[setCount] || {};
       setRows += `
-        <div class="set-row drop-row" data-ex="${ex.id}" data-set="${setCount}">
+        <div class="set-row drop-row ${dv.done ? 'done' : ''}" data-ex="${ex.id}" data-set="${setCount}">
           <div class="set-num" data-action="set-num-tap" data-ex="${ex.id}" data-kind="drop" data-idx="0">D</div>
           <input type="number" inputmode="decimal" class="w-input" placeholder="${dropPrev?dropPrev.weight:'wt'}"${dv.w ? ` value="${dv.w}"` : ''}>
           <div class="x">\u00d7</div>
           <input type="number" inputmode="numeric" class="r-input" placeholder="${dropPrev?dropPrev.reps:'reps'}"${dv.r ? ` value="${dv.r}"` : ''}>
           <button class="rm copy-btn" title="Copy previous set" data-action="copy-set" data-ex="${ex.id}" data-set="${setCount}">\u2193</button>
-          <button class="rm" data-action="rm-set" data-ex="${ex.id}">\u274c</button>
+          <button class="rm tick-btn" data-action="tick-set" title="Mark done">\u2713</button>
+          <button class="rm" data-action="rm-set" data-ex="${ex.id}">\u2715</button>
         </div>`;
     }
     }
@@ -3080,10 +3114,11 @@ function render(){
           <button data-action="menu-superset" data-ex="${origSlotId}">${ex.supersetWith ? 'Edit superset' : 'Add superset'}</button>
           ${ex.cardio ? '' : `<button data-action="menu-warmup" data-ex="${origSlotId}">Warm-up sets</button>`}
           <button data-action="menu-rest" data-ex="${origSlotId}">Rest timer</button>
+          ${ex.cardio ? '' : `<button data-action="menu-plates" data-ex="${origSlotId}">Plate calculator</button>`}
           <button data-action="menu-rearrange" data-ex="${origSlotId}">Rearrange exercises</button>
           <button data-action="menu-remove" data-ex="${origSlotId}" class="menu-danger">Remove exercise</button>
         </div>` : ''}
-        <div class="last-line">${lastLine}</div>
+        ${lastLine ? `<div class="last-line">${lastLine}</div>` : ''}
         <div class="suggestion ${sug.type}">${sug.text}</div>
         <div class="sets">
           ${ex.warmup ? `<div class="set-label">Warm-up</div><div class="warmup-sets">${warmupRows}</div><div class="set-label">Working sets</div>` : ''}
@@ -3230,9 +3265,17 @@ function attachHandlers(){
     screen = 'profile';
     render();
   };
+  document.querySelectorAll('[data-action="toggle-template-menu"]').forEach(el=>{
+    el.onclick = (e)=>{
+      e.stopPropagation();
+      openTemplateMenuId = (openTemplateMenuId === el.dataset.day) ? null : el.dataset.day;
+      render();
+    };
+  });
   document.querySelectorAll('[data-action="edit-template"]').forEach(el=>{
     el.onclick = (e)=>{
       e.stopPropagation();
+      openTemplateMenuId = null;
       editingDayId = el.dataset.day;
       templateFormOpen = true;
       render();
@@ -3244,6 +3287,7 @@ function attachHandlers(){
   document.querySelectorAll('[data-action="duplicate-template"]').forEach(el=>{
     el.onclick = (e)=>{
       e.stopPropagation();
+      openTemplateMenuId = null;
       const day = state.days.find(d=>d.id===el.dataset.day);
       if(!day) return;
       const stamp = Date.now().toString(36).slice(-5);
@@ -3359,7 +3403,9 @@ function attachHandlers(){
     render();
   };
   document.querySelectorAll('[data-action="delete-template-from-edit"]').forEach(el=>{
-    el.onclick = ()=>{
+    el.onclick = (e)=>{
+      if(e) e.stopPropagation();
+      openTemplateMenuId = null;
       const dayId = el.dataset.day;
       const day = state.days.find(d=>d.id===dayId);
       if(!day) return;
@@ -3466,6 +3512,38 @@ function attachHandlers(){
       scheduleDraftSave();
     };
   });
+  document.querySelectorAll('[data-action="tick-set"]').forEach(el=>{
+    el.onclick = ()=>{
+      const row = el.closest('.set-row');
+      if(!row) return;
+      const w = row.querySelector('.w-input');
+      const r = row.querySelector('.r-input');
+      if(row.classList.contains('done')){
+        row.classList.remove('done');
+        scheduleDraftSave();
+        return;
+      }
+      const num = /^\d+(\.\d+)?$/;
+      if(!w.value && num.test(w.placeholder)) w.value = w.placeholder;
+      if(r && !r.value && num.test(r.placeholder)) r.value = r.placeholder;
+      if(!w.value || (r && !r.value)){
+        showToast('Enter weight and reps first');
+        return;
+      }
+      row.classList.add('done');
+      w.dispatchEvent(new Event('input'));
+      if(r) r.dispatchEvent(new Event('change'));
+      const card = row.closest('.exercise-card');
+      const exId = card ? card.dataset.ex : null;
+      const isWarm = row.classList.contains('warmup-row');
+      if(exId && !isWarm){
+        const best = bestWeight(exId);
+        const wv = parseFloat(w.value);
+        if(best !== null && wv > best){ showToast('New PR! \ud83c\udfc6 ' + wv + ' ' + state.unit); }
+      }
+      scheduleDraftSave();
+    };
+  });
   document.querySelectorAll('[data-action="copy-set"]').forEach(el=>{
     el.onclick = ()=>copySet(el.dataset.ex, parseInt(el.dataset.set));
   });
@@ -3506,14 +3584,14 @@ function attachHandlers(){
           <div class="set-num">${idx+1}</div>
           <input type="number" inputmode="decimal" class="w-input" placeholder="min" style="flex:1;">
           <div class="x">min</div>
-          <button class="rm" data-action="edit-rm-set" data-ex="${exIdx}" data-set="${idx}">\u274c</button>`;
+          <button class="rm" data-action="edit-rm-set" data-ex="${exIdx}" data-set="${idx}">\u2715</button>`;
       } else {
         div.innerHTML = `
           <div class="set-num">${idx+1}</div>
           <input type="number" inputmode="decimal" class="w-input" placeholder="wt">
           <div class="x">\u00d7</div>
           <input type="number" inputmode="numeric" class="r-input" placeholder="reps">
-          <button class="rm" data-action="edit-rm-set" data-ex="${exIdx}" data-set="${idx}">\u274c</button>`;
+          <button class="rm" data-action="edit-rm-set" data-ex="${exIdx}" data-set="${idx}">\u2715</button>`;
       }
       container.appendChild(div);
       div.querySelector('[data-action="edit-rm-set"]').onclick = (e)=>{ e.target.closest('.set-row').remove(); };
@@ -3532,7 +3610,7 @@ function attachHandlers(){
         <input type="number" inputmode="decimal" class="w-input" placeholder="wt">
         <div class="x">\u00d7</div>
         <input type="number" inputmode="numeric" class="r-input" placeholder="reps">
-        <button class="rm" data-action="edit-rm-warmup" data-ex="${exIdx}" data-set="${idx}">\u274c</button>`;
+        <button class="rm" data-action="edit-rm-warmup" data-ex="${exIdx}" data-set="${idx}">\u2715</button>`;
       container.appendChild(div);
       div.querySelector('[data-action="edit-rm-warmup"]').onclick = (e)=>{ e.target.closest('.set-row').remove(); };
     };
@@ -3549,7 +3627,7 @@ function attachHandlers(){
         <input type="number" inputmode="decimal" class="w-input" placeholder="wt">
         <div class="x">\u00d7</div>
         <input type="number" inputmode="numeric" class="r-input" placeholder="reps">
-        <button class="rm" data-action="edit-rm-drop" data-ex="${exIdx}">\u274c</button>`;
+        <button class="rm" data-action="edit-rm-drop" data-ex="${exIdx}">\u2715</button>`;
       container.appendChild(div);
       div.querySelector('[data-action="edit-rm-drop"]').onclick = (e)=>{ e.target.closest('.set-row').remove(); };
       el.remove();
@@ -3755,6 +3833,36 @@ function attachHandlers(){
       render();
     };
   });
+  document.querySelectorAll('[data-action="menu-plates"]').forEach(el=>{
+    el.onclick = ()=>{
+      openMenuExId = null;
+      const card = el.closest('.exercise-card');
+      let wt = '';
+      if(card){
+        const inputs = Array.from(card.querySelectorAll('#sets-' + card.dataset.ex + ' .w-input'));
+        const filled = inputs.find(i=>i.value);
+        wt = filled ? filled.value : (inputs[0] && /^\d+(\.\d+)?$/.test(inputs[0].placeholder) ? inputs[0].placeholder : '');
+      }
+      activeModal = {type:'plates', exId: el.dataset.ex, weight: wt};
+      render();
+    };
+  });
+  const plateW = document.getElementById('plate-weight');
+  if(plateW){
+    const plateB = document.getElementById('plate-bar');
+    const out = document.getElementById('plate-result');
+    const calc = ()=>{
+      const target = parseFloat(plateW.value);
+      const bar = parseFloat(plateB.value) || 0;
+      if(isNaN(target) || target <= bar){ out.textContent = isNaN(target) ? 'Enter a weight' : 'Just the bar'; return; }
+      let side = (target - bar) / 2;
+      const plates = state.unit === 'kg' ? [25,20,15,10,5,2.5,1.25] : [45,35,25,10,5,2.5];
+      const used = [];
+      plates.forEach(pl=>{ while(side + 1e-9 >= pl){ used.push(pl); side -= pl; } });
+      out.textContent = 'Each side: ' + used.join(' + ') + (side > 0.01 ? ' (' + round(side*2) + ' ' + state.unit + ' short, no matching plate)' : '');
+    };
+    plateW.oninput = calc; plateB.oninput = calc; calc();
+  }
   document.querySelectorAll('[data-action="menu-rest"]').forEach(el=>{
     el.onclick = ()=>{
       openMenuExId = null;
