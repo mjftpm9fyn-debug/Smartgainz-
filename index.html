@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-6';
+const APP_VERSION = '2026-12-24-7';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -1155,6 +1155,63 @@ function convBody(v, to){
   if(typeof v !== 'number' || isNaN(v)) return v;
   return Math.round((to === 'lb' ? v * LB_PER_KG : v / LB_PER_KG) * 10) / 10;
 }
+function relabelUnits(to){
+  const from = state.unit;
+  if(from === to) return;
+  (state.sessions || []).forEach(sess=>{ if((sess.unit || from) === from) sess.unit = to; });
+  state.unit = to;
+  saveData();
+  render();
+  showToast('Label changed to ' + to.toUpperCase() + '. Numbers left as they were.');
+}
+
+// Repairs a wrong switch. direction 'up' multiplies every stored weight by 2.2046
+// (use when weights got too small), 'down' divides (use when they got too big).
+// The unit label is left alone. Each saved session is checked against the exercise
+// log for the same day, so sessions that were never wrongly changed are not touched.
+function repairWeights(direction){
+  const liftFn = (v)=>{ const r = convLift(v, direction === 'up' ? 'lb' : 'kg'); const h = Math.round(r * 2) / 2; return Math.abs(h - r) <= 0.12 ? h : r; };
+  const bodyFn = (v)=> convBody(v, direction === 'up' ? 'lb' : 'kg');
+  const k = direction === 'up' ? LB_PER_KG : 1 / LB_PER_KG;
+  if(screen === 'day'){ try{ saveDraftFromDOM(); }catch(e){} }
+  const mapSet = (st)=>{ if(st && typeof st.weight === 'number') st.weight = liftFn(st.weight); };
+  const mapEntry = (e)=>{ (e.sets || []).forEach(mapSet); (e.warmup || []).forEach(mapSet); if(e.dropset) mapSet(e.dropset); };
+  Object.keys(state.logs || {}).forEach(exId=>{ (state.logs[exId] || []).forEach(mapEntry); });
+  const nameToIds = {};
+  (state.days || []).forEach(d=>(d.exercises || []).forEach(ex=>{ (nameToIds[ex.name] = nameToIds[ex.name] || []).push(ex.id); }));
+  const topOf = (e)=>Math.max(0, ...(e.sets || []).map(x=>x.weight || 0));
+  (state.sessions || []).forEach(sess=>{
+    (sess.exercises || []).forEach(e=>{
+      const ids = nameToIds[e.name] || [];
+      let logEntry = null;
+      ids.forEach(id=>{ ((state.logs || {})[id] || []).forEach(l=>{ if(l.date === sess.date && !logEntry) logEntry = l; }); });
+      if(!logEntry) return;
+      const L = topOf(logEntry), S = topOf(e);
+      if(!L || !S) return;
+      const needsFix = Math.abs(S * k - L) <= 0.06 * L && Math.abs(S - L) > 0.06 * L;
+      if(needsFix) mapEntry(e);
+    });
+  });
+  if(state.profile && state.profile.weight) state.profile.weight = bodyFn(state.profile.weight);
+  if(state.goal && state.goal.targetWeight) state.goal.targetWeight = bodyFn(state.goal.targetWeight);
+  (state.checkins || []).forEach(c=>{ c.weight = bodyFn(c.weight); });
+  (state.featuredLifts || []).forEach(f=>{ if(f && f.target) f.target = liftFn(f.target); });
+  Object.keys(draftState || {}).forEach(dayId=>{
+    const day = draftState[dayId] || {};
+    Object.keys(day).forEach(exId=>{
+      const d = day[exId] || {};
+      [].concat(d.warmup || [], d.sets || []).forEach(row=>{
+        if(row && row.w !== undefined && row.w !== ''){ const n = parseFloat(row.w); if(!isNaN(n)) row.w = String(liftFn(n)); }
+      });
+    });
+  });
+  (state.sessions || []).forEach(sess=>{ sess.unit = state.unit; });
+  saveData();
+  try{ storage.set(DRAFT_KEY, JSON.stringify(draftState)); }catch(e){}
+  render();
+  showToast('Weights fixed.');
+}
+
 function convertAllUnits(to){
   const from = state.unit;
   if(from === to) return;
@@ -2172,6 +2229,24 @@ function renderActiveModal(){
         <button class="cancel" data-action="close-modal">Cancel</button>
       </div>
     `;
+  } else if(activeModal.type === 'unit-switch'){
+    const to = activeModal.to, from = to === 'kg' ? 'lb' : 'kg';
+    title = 'Switch to ' + to.toUpperCase() + '?';
+    body = `
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">Are your saved numbers currently in ${from}?</div>
+      <button class="save" data-action="unit-convert" data-to="${to}" style="width:100%;margin-bottom:8px;">Yes, convert them to ${to}</button>
+      <div style="font-size:11.5px;color:var(--text-muted);margin:-2px 0 12px;">For example 100${from} becomes ${to==='kg' ? '45.4kg' : '220.5lb'}.</div>
+      <button class="cancel" data-action="unit-relabel" data-to="${to}" style="width:100%;margin-bottom:6px;">No, they are already in ${to}. Just change the label</button>
+      <button class="cancel" data-action="close-modal" style="width:100%;margin-top:6px;">Cancel</button>
+    `;
+  } else if(activeModal.type === 'unit-repair'){
+    title = 'Fix wrong weights';
+    body = `
+      <div style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">Use this if a unit switch left your weights wrong. It multiplies or divides everything by 2.2 and keeps the label as it is.</div>
+      <button class="save" data-action="unit-repair-go" data-dir="up" style="width:100%;margin-bottom:8px;">My weights are too small (83 became 37.7)</button>
+      <button class="save" data-action="unit-repair-go" data-dir="down" style="width:100%;margin-bottom:8px;">My weights are too big (37.7 became 83)</button>
+      <button class="cancel" data-action="close-modal" style="width:100%;margin-top:6px;">Cancel</button>
+    `;
   } else if(activeModal.type === 'plates'){
     title = 'Plate calculator';
     const barDefault = state.unit === 'kg' ? 20 : 45;
@@ -2392,7 +2467,7 @@ function renderProfileScreen(){
           <button data-unit-pick="kg" class="${state.unit==='kg'?'active':''}">KG</button>
           <button data-unit-pick="lb" class="${state.unit==='lb'?'active':''}">LB</button>
         </div>
-        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Switching converts all your weights.</div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Switching asks whether to convert your numbers. <span data-action="open-unit-repair" style="text-decoration:underline;cursor:pointer;">Weights look wrong?</span></div>
       </div>
       <div class="field" style="margin-bottom:8px;">
         <label>Your name</label>
@@ -3429,16 +3504,21 @@ function attachHandlers(){
     btn.onclick = ()=>{
       const to = btn.dataset.unitPick;
       if(to === state.unit) return;
-      const from = state.unit;
-      activeModal = {
-        type:'confirm-action',
-        title:'Switch to ' + to.toUpperCase() + '?',
-        message:'Every weight in the app (workouts, history, personal bests, body weight and goals) will be converted from ' + from + ' to ' + to + '. You can switch back any time.',
-        confirmLabel:'Switch to ' + to.toUpperCase(),
-        onConfirm: ()=>{ convertAllUnits(to); }
-      };
+      activeModal = {type:'unit-switch', to};
       render();
     };
+  });
+  document.querySelectorAll('[data-action="unit-convert"]').forEach(el=>{
+    el.onclick = ()=>{ const to = el.dataset.to; activeModal = null; convertAllUnits(to); };
+  });
+  document.querySelectorAll('[data-action="unit-relabel"]').forEach(el=>{
+    el.onclick = ()=>{ const to = el.dataset.to; activeModal = null; relabelUnits(to); };
+  });
+  document.querySelectorAll('[data-action="open-unit-repair"]').forEach(el=>{
+    el.onclick = ()=>{ activeModal = {type:'unit-repair'}; render(); };
+  });
+  document.querySelectorAll('[data-action="unit-repair-go"]').forEach(el=>{
+    el.onclick = ()=>{ const dir = el.dataset.dir; activeModal = null; repairWeights(dir); };
   });
   document.querySelectorAll('[data-action="open-day"]').forEach(el=>{
     el.onclick = ()=>{
