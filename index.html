@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-12';
+const APP_VERSION = '2026-12-24-13';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -2261,15 +2261,28 @@ function renderActiveModal(){
         <button class="cancel" data-action="close-modal">Cancel</button>
       </div>
     `;
-  } else if(activeModal.type === 'plan-import' && pendingPlan){
-    title = 'Workout from your trainer';
-    const exList2 = pendingPlan.exercises.map(e=>`<div class="hist-row"><span>${e.name}</span><span>${e.targetSets} x ${e.repMin}-${e.repMax}</span></div>`).join('');
+  } else if(activeModal.type === 'plan-import' && pendingPlan && pendingPlan.days){
+    title = 'Workouts from your trainer';
+    const daysHtml = pendingPlan.days.map(d=>`<div class="hist-ex-name" style="margin-top:10px;">${d.name}</div>` + d.exercises.map(e=>`<div class="hist-row"><span>${e.name}</span><span>${e.targetSets} x ${e.repMin}-${e.repMax}</span></div>`).join('')).join('');
+    const n = pendingPlan.days.length;
     body = `
-      <div class="last-line" style="margin-bottom:8px;">${pendingPlan.name}</div>
-      <div class="hist-list" style="margin-top:0;">${exList2}</div>
+      <div class="last-line" style="margin-bottom:4px;">${pendingPlan.name}${n>1 ? ' \u00b7 ' + n + ' workouts' : ''}</div>
+      <div class="hist-list" style="margin-top:0;max-height:48vh;overflow:auto;">${daysHtml}</div>
       <div class="actions" style="margin-top:14px;">
         <button class="cancel" data-action="plan-import-skip">No thanks</button>
-        <button class="save" data-action="plan-import-add">Add to my workouts</button>
+        <button class="save" data-action="plan-import-add">${n>1 ? 'Add all ' + n + ' to my workouts' : 'Add to my workouts'}</button>
+      </div>
+    `;
+  } else if(activeModal.type === 'send-several'){
+    title = 'Send several workouts';
+    const rows = state.days.map(d=>`<label class="hist-row" style="cursor:pointer;gap:10px;justify-content:flex-start;"><input type="checkbox" class="send-pick" data-day="${d.id}" style="width:20px;height:20px;"><span>${d.name}</span></label>`).join('');
+    body = `
+      <div class="last-line" style="margin-bottom:8px;">Tick the workouts to send as one plan.</div>
+      <input id="send-plan-name" placeholder="Plan name, e.g. Jane's 3 day plan" style="width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:7px;color:var(--text);font-family:'Work Sans';font-size:16px;padding:10px;margin-bottom:10px;">
+      <div class="hist-list" style="margin-top:0;max-height:36vh;overflow:auto;">${rows}</div>
+      <div class="actions" style="margin-top:14px;">
+        <button class="cancel" data-action="close-modal">Cancel</button>
+        <button class="save" data-action="send-several-go">Send</button>
       </div>
     `;
   } else if(activeModal.type === 'example-preview'){
@@ -2504,6 +2517,7 @@ function renderTemplatesScreen(){
     `;
   });
   html += `<div class="card add-template-card" data-action="new-template">+ Create workout</div>`;
+  if(state.days.length >= 2) html += `<div style="margin:-4px 0 6px;text-align:center;"><button class="link-btn" data-action="open-send-several">Send several workouts to a client</button></div>`;
 
   const secHead = (key, label, count)=>`<div class="screen-title section-toggle" data-action="toggle-section" data-sec="${key}" style="margin-top:26px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;"><span>${label} <span style="font-size:13px;color:var(--text-muted);font-weight:500;">(${count})</span></span><span style="font-size:16px;color:var(--accent);transition:transform .2s;transform:rotate(${openSections[key]?180:0}deg);">\u25BE</span></div>`;
   html += secHead('examples','Example templates',EXAMPLE_TEMPLATES.length);
@@ -3083,11 +3097,12 @@ function b64urlDecode(str){
   for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
   return new TextDecoder().decode(bytes);
 }
-function buildPlanLink(day){
-  const payload = {n: day.name, e: day.exercises.map(ex=>({
+function buildPlanLink(days, planName){
+  if(!Array.isArray(days)) days = [days];
+  const payload = {p: planName || '', d: days.map(day=>({n: day.name, e: day.exercises.map(ex=>({
     name: ex.name, muscleGroup: ex.muscleGroup, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir,
     targetSets: ex.targetSets, increment: ex.increment, rest: ex.rest
-  }))};
+  }))}))};
   const base = location.origin + location.pathname;
   return base + '?gym=' + encodeURIComponent(brand || 'smartgainz') + '&plan=' + b64urlEncode(JSON.stringify(payload));
 }
@@ -3098,17 +3113,23 @@ function clearPlanFromUrl(){
     history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
   }catch(e){}
 }
+function cleanPlanDay(o){
+  if(!o || !o.n || !Array.isArray(o.e) || !o.e.length) return null;
+  return {name: String(o.n).slice(0,80), exercises: o.e.slice(0,40).map(ex=>({
+    name: String(ex.name||'Exercise').slice(0,80), muscleGroup: ex.muscleGroup || 'Full Body',
+    repMin: +ex.repMin || 8, repMax: +ex.repMax || 12, rir: String(ex.rir || '1-2'),
+    targetSets: +ex.targetSets || 3, increment: ex.increment || {kg:2.5,lb:5}, rest: +ex.rest || 90
+  }))};
+}
 function readPlanFromUrl(){
   try{
     const p = new URLSearchParams(location.search).get('plan');
     if(!p) return null;
     const o = JSON.parse(b64urlDecode(p));
-    if(!o || !o.n || !Array.isArray(o.e) || !o.e.length) return null;
-    return {name: String(o.n).slice(0,80), exercises: o.e.slice(0,40).map(ex=>({
-      name: String(ex.name||'Exercise').slice(0,80), muscleGroup: ex.muscleGroup || 'Full Body',
-      repMin: +ex.repMin || 8, repMax: +ex.repMax || 12, rir: String(ex.rir || '1-2'),
-      targetSets: +ex.targetSets || 3, increment: ex.increment || {kg:2.5,lb:5}, rest: +ex.rest || 90
-    }))};
+    const rawDays = Array.isArray(o.d) ? o.d : [o];
+    const days = rawDays.slice(0,14).map(cleanPlanDay).filter(Boolean);
+    if(!days.length) return null;
+    return {name: String(o.p || (days.length === 1 ? days[0].name : 'Trainer plan')).slice(0,80), days};
   }catch(e){ return null; }
 }
 async function shareText(title, text, url){
@@ -3809,7 +3830,7 @@ function attachHandlers(){
       const day = state.days.find(d=>d.id===el.dataset.day);
       render();
       if(!day || !day.exercises.length){ showToast('Add some exercises first'); return; }
-      shareText('Your workout: ' + day.name, 'Here is your workout "' + day.name + '". Tap the link to add it to your app.', buildPlanLink(day));
+      shareText('Your workout: ' + day.name, 'Here is your workout "' + day.name + '". Tap the link to add it to your app.', buildPlanLink([day]));
     };
   });
   document.querySelectorAll('[data-action="share-progress"]').forEach(el=>{
@@ -3819,19 +3840,37 @@ function attachHandlers(){
       shareText('My progress', t, '');
     };
   });
+  document.querySelectorAll('[data-action="open-send-several"]').forEach(el=>{
+    el.onclick = ()=>{ activeModal = {type:'send-several'}; render(); };
+  });
+  document.querySelectorAll('[data-action="send-several-go"]').forEach(el=>{
+    el.onclick = ()=>{
+      const ids = [...document.querySelectorAll('.send-pick:checked')].map(i=>i.dataset.day);
+      const nameEl = document.getElementById('send-plan-name');
+      const planName = (nameEl && nameEl.value.trim()) || '';
+      const days = ids.map(id=>state.days.find(d=>d.id===id)).filter(d=>d && d.exercises.length);
+      if(!days.length){ showToast('Tick at least one workout'); return; }
+      activeModal = null; render();
+      const label = planName || (days.length + ' workouts');
+      shareText('Your plan: ' + label, 'Here is your plan "' + label + '" (' + days.length + ' workout' + (days.length>1?'s':'') + '). Tap the link to add it to your app.', buildPlanLink(days, planName));
+    };
+  });
   document.querySelectorAll('[data-action="plan-import-add"]').forEach(el=>{
     el.onclick = ()=>{
-      if(!pendingPlan){ activeModal = null; render(); return; }
+      if(!pendingPlan || !pendingPlan.days){ activeModal = null; render(); return; }
       const stamp = Date.now().toString(36).slice(-5);
-      const newDayId = 'trainer_' + stamp;
-      const newExercises = pendingPlan.exercises.map((ex, i)=>({...ex, id: newDayId + '_ex' + i + '_' + stamp}));
-      state.days.push({id: newDayId, name: pendingPlan.name, exercises: newExercises});
-      const nm = pendingPlan.name;
+      pendingPlan.days.forEach((pd, di)=>{
+        const newDayId = 'trainer_' + stamp + '_' + di;
+        const newExercises = pd.exercises.map((ex, i)=>({...ex, id: newDayId + '_ex' + i + '_' + stamp}));
+        state.days.push({id: newDayId, name: pd.name, exercises: newExercises});
+      });
+      const cnt = pendingPlan.days.length;
+      const nm = cnt > 1 ? cnt + ' workouts' : '"' + pendingPlan.days[0].name + '"';
       pendingPlan = null; activeModal = null;
       try{ storage.set('smartgainz-pending-plan', ''); }catch(e){}
       clearPlanFromUrl();
       saveData(); render();
-      showToast('Added "' + nm + '" to your workouts');
+      showToast('Added ' + nm + ' to your workouts');
     };
   });
   document.querySelectorAll('[data-action="plan-import-skip"]').forEach(el=>{
@@ -5732,7 +5771,7 @@ if('serviceWorker' in navigator){
   pendingPlan = readPlanFromUrl();
   if(pendingPlan){ try{ storage.set('smartgainz-pending-plan', JSON.stringify(pendingPlan)); }catch(e){} }
   else {
-    try{ const pp = await storage.get('smartgainz-pending-plan'); if(pp && pp.value){ pendingPlan = JSON.parse(pp.value); } }catch(e){}
+    try{ const pp = await storage.get('smartgainz-pending-plan'); if(pp && pp.value){ pendingPlan = JSON.parse(pp.value); if(pendingPlan && !pendingPlan.days){ pendingPlan = pendingPlan.exercises ? {name: pendingPlan.name, days:[{name: pendingPlan.name, exercises: pendingPlan.exercises}]} : null; } } }catch(e){}
   }
   if(isLoggedIn){
     brand = storedBrand.value;
