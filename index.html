@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-9';
+const APP_VERSION = '2026-12-24-10';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -908,6 +908,7 @@ let activeModal = null;
 let sessionOverrides = {};
 let reorderMode = false;
 let openTemplateMenuId = null;
+let openSections = {examples:false, bodybuilding:false};
 let sessionExerciseOrder = null;
 let workoutInProgressDay = null;
 let featuredPopup = null;
@@ -2397,9 +2398,10 @@ function renderTemplatesScreen(){
   });
   html += `<div class="card add-template-card" data-action="new-template">+ Create workout</div>`;
 
-  html += `<div class="screen-title" style="margin-top:26px;">Example templates</div>`;
+  const secHead = (key, label, count)=>`<div class="screen-title section-toggle" data-action="toggle-section" data-sec="${key}" style="margin-top:26px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;"><span>${label} <span style="font-size:13px;color:var(--text-muted);font-weight:500;">(${count})</span></span><span style="font-size:16px;color:var(--accent);transition:transform .2s;transform:rotate(${openSections[key]?180:0}deg);">\u25BE</span></div>`;
+  html += secHead('examples','Example templates',EXAMPLE_TEMPLATES.length);
 
-  EXAMPLE_TEMPLATES.forEach((d, idx)=>{
+  if(openSections.examples) EXAMPLE_TEMPLATES.forEach((d, idx)=>{
     html += `
       <div class="card template-card" data-action="preview-example" data-idx="${idx}">
         <div class="template-head">
@@ -2410,8 +2412,8 @@ function renderTemplatesScreen(){
     `;
   });
 
-  html += `<div class="screen-title" style="margin-top:26px;">Bodybuilding templates</div>`;
-  BODYBUILDER_PLANS.forEach((plan, idx)=>{
+  html += secHead('bodybuilding','Bodybuilding templates',BODYBUILDER_PLANS.length);
+  if(openSections.bodybuilding) BODYBUILDER_PLANS.forEach((plan, idx)=>{
     const totalEx = plan.days.reduce((sum,d)=>sum+d.exercises.length, 0);
     html += `
       <div class="card template-card" data-action="preview-plan" data-idx="${idx}">
@@ -3646,6 +3648,9 @@ function attachHandlers(){
     const nameInput = document.getElementById('tf-name');
     if(nameInput) nameInput.focus();
   };
+  document.querySelectorAll('[data-action="toggle-section"]').forEach(el=>{
+    el.onclick = ()=>{ const k = el.dataset.sec; openSections[k] = !openSections[k]; render(); };
+  });
   document.querySelectorAll('[data-action="preview-example"]').forEach(el=>{
     el.onclick = ()=>{
       activeModal = {type:'example-preview', idx: parseInt(el.dataset.idx)};
