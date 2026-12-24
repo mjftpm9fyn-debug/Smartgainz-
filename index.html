@@ -311,6 +311,7 @@
     padding:4px 0;cursor:pointer;
   }
   .link-btn.muted{color:var(--text-muted);}
+  .delete-template-btn{display:block;width:100%;margin-top:22px;padding:12px;background:transparent;border:1px solid #E0916E;border-radius:10px;color:#E0916E;font-family:'Work Sans';font-size:14px;font-weight:600;cursor:pointer;}
   .rest-btn{
     background:var(--surface-2);border:1px solid var(--border);color:var(--text-muted);
     font-size:12px;font-weight:600;padding:6px 10px;border-radius:7px;cursor:pointer;
@@ -384,7 +385,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-1';
+const APP_VERSION = '2026-12-24-2';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -2256,7 +2257,7 @@ function renderTemplateFormOverlay(){
         <button class="cancel" data-action="cancel-template">Cancel</button>
         <button class="save" data-action="confirm-template">${editingDayId ? 'Save changes' : 'Create'}</button>
       </div>
-      ${editingDayId ? `<button class="link-btn muted" data-action="delete-template" style="margin-top:10px;">Delete this template</button>` : ''}
+      ${editingDayId ? `<button class="delete-template-btn" data-action="delete-template" style="margin-top:14px;">Delete this template</button>` : ''}
     </div>
   `;
 }
@@ -2548,7 +2549,7 @@ function renderTemplateEditScreen(){
   });
   html += `</div>`;
   html += `<div class="add-ex" data-action="add-exercise-to-template">+ Add exercise to ${day.name}</div>`;
-  html += `<button class="link-btn muted" data-action="delete-template-from-edit" data-day="${day.id}" style="margin-top:14px;">Delete this template</button>`;
+  html += `<button class="delete-template-btn" data-action="delete-template-from-edit" data-day="${day.id}">Delete this template</button>`;
   return html;
 }
 
