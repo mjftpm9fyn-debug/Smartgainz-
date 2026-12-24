@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>SmartGainz</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SmartGainz">
+<meta name="theme-color" content="#121316">
+<link rel="apple-touch-icon" id="apple-icon" href="icons/smartgainz-180.png">
+<link rel="manifest" id="manifest-link" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -175,6 +182,17 @@
   .login-box .save-btn{width:100%;margin-top:4px;}
   .login-error{color:#E05A5A;font-size:13px;margin-bottom:10px;text-align:center;}
   .gate-back{color:var(--text-muted);font-size:13px;margin-top:18px;cursor:pointer;}
+  .install-card{width:100%;max-width:320px;margin-top:22px;background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:16px;color:var(--text);text-align:left;}
+  .install-card h3{font-family:'Bebas Neue',sans-serif;font-size:22px;letter-spacing:0.5px;margin:0 0 4px;color:var(--text);}
+  .install-card p{font-size:13px;color:var(--text-muted);margin:0 0 10px;line-height:1.4;}
+  .install-steps{list-style:none;margin:0 0 10px;padding:0;}
+  .install-steps li{display:flex;gap:10px;align-items:flex-start;font-size:14px;line-height:1.35;margin-bottom:9px;}
+  .install-steps .n{flex:0 0 24px;height:24px;border-radius:50%;background:var(--accent);color:#111;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;}
+  .install-steps svg{vertical-align:middle;margin:0 2px;}
+  .install-arrow{text-align:center;font-size:12px;color:var(--accent);font-weight:600;margin:2px 0 8px;}
+  .install-dismiss{color:var(--text-muted);font-size:12px;text-align:center;cursor:pointer;margin-top:4px;}
+  .install-card .save-btn{width:100%;}
+
   .unit-toggle{display:flex;border:1px solid var(--border);border-radius:7px;overflow:hidden;}
   .unit-toggle button{
     background:transparent;border:none;color:var(--text-muted);
@@ -393,7 +411,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-4';
+const APP_VERSION = '2026-12-24-5';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -402,11 +420,13 @@ const APP_VERSION = '2026-12-24-4';
 // loads. The "v=" query guard prevents this from ever looping.
 (function(){
   try {
-    if(location.search.indexOf('v=') !== -1) return;
+    const qs = new URLSearchParams(location.search);
+    if(qs.has('v')) return;
     fetch(location.pathname, {cache:'no-store'}).then(function(r){ return r.text(); }).then(function(html){
       const m = html.match(/const APP_VERSION = '([^']+)'/);
       if(m && m[1] !== APP_VERSION){
-        location.replace(location.pathname + '?v=' + encodeURIComponent(m[1]));
+        qs.set('v', m[1]);
+        location.replace(location.pathname + '?' + qs.toString());
       }
     }).catch(function(){});
   } catch(e){}
@@ -2767,6 +2787,160 @@ function saveSessionEdit(){
   showToast('Workout updated');
 }
 
+
+// ---------------------------------------------------------------------------
+// Home-screen install support (works without the App Store).
+// Gyms get a link/QR like  .../?gym=ee  which opens straight on that gym's
+// login, with that gym's name, colours and icon used if the member adds it to
+// their home screen. Icons live in icons/<gym>-<size>.png (see tools/make_assets.py).
+// ---------------------------------------------------------------------------
+const INSTALL_DISMISS_KEY = 'smartgainz-install-dismissed';
+let deferredInstallPrompt = null;
+let installDismissed = false;
+
+function getGymParam(){
+  try{
+    const g = new URLSearchParams(location.search).get('gym');
+    return (g && BRANDS[g]) ? g : null;
+  }catch(e){ return null; }
+}
+function isStandaloneApp(){
+  try{
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  }catch(e){ return false; }
+}
+function isIOSDevice(){
+  const ua = navigator.userAgent || '';
+  return /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+function isAndroidDevice(){ return /android/i.test(navigator.userAgent || ''); }
+function isInAppBrowser(){ return /FBAN|FBAV|FB_IAB|Instagram|Snapchat|TikTok|Line\//i.test(navigator.userAgent || ''); }
+function appBaseUrl(){ return location.origin + location.pathname.replace(/[^\/]*$/, ''); }
+
+function applyHomeScreenIdentity(brandId){
+  const b = BRANDS[brandId] || BRANDS.smartgainz;
+  const id = BRANDS[brandId] ? brandId : 'smartgainz';
+  const base = appBaseUrl();
+  try{
+    document.title = b.label;
+    const setMeta = (name, value)=>{
+      const el = document.querySelector('meta[name="'+name+'"]');
+      if(el) el.setAttribute('content', value);
+    };
+    setMeta('apple-mobile-web-app-title', b.label);
+    setMeta('theme-color', b.bg);
+    const apple = document.getElementById('apple-icon');
+    if(apple) apple.setAttribute('href', base + 'icons/' + id + '-180.png');
+    const manifest = {
+      name: b.label, short_name: b.label,
+      start_url: base + '?gym=' + encodeURIComponent(id),
+      scope: base, display: 'standalone', orientation: 'portrait',
+      background_color: b.bg, theme_color: b.bg,
+      icons: [
+        {src: base + 'icons/' + id + '-192.png', sizes:'192x192', type:'image/png', purpose:'any'},
+        {src: base + 'icons/' + id + '-512.png', sizes:'512x512', type:'image/png', purpose:'any'}
+      ]
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'}));
+    const link = document.getElementById('manifest-link');
+    if(link) link.setAttribute('href', url);
+  }catch(e){}
+}
+
+window.addEventListener('beforeinstallprompt', function(e){
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const typing = document.getElementById('login-username');
+  if(!typing && ['brand-select','login','welcome'].indexOf(screen) !== -1) render();
+});
+window.addEventListener('appinstalled', function(){
+  deferredInstallPrompt = null;
+  installDismissed = true;
+  if(['brand-select','login','welcome'].indexOf(screen) !== -1) render();
+});
+
+const SHARE_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3"/><path d="M8 7l4-4 4 4"/><path d="M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></svg>';
+
+function renderInstallCard(){
+  if(isStandaloneApp() || installDismissed) return '';
+  const ios = isIOSDevice();
+  const android = isAndroidDevice();
+  if(!ios && !android) return '';
+  const name = brandLabel(pendingBrand || getGymParam() || 'smartgainz');
+  const dismiss = '<div class="install-dismiss" data-action="install-dismiss">Not now</div>';
+
+  if(android && deferredInstallPrompt){
+    return `<div class="install-card">
+      <h3>Get the ${name} app</h3>
+      <p>Add it to your home screen so it opens like a normal app.</p>
+      <button class="save-btn" data-action="install-now">Install app</button>
+      ${dismiss}
+    </div>`;
+  }
+  if(isInAppBrowser()){
+    return `<div class="install-card">
+      <h3>Get the ${name} app</h3>
+      <p>First, open this page in your browser: tap the <b>\u2022\u2022\u2022</b> or <b>\u22EE</b> menu and choose <b>Open in Safari</b> or <b>Open in Chrome</b>. The install steps will then show here.</p>
+      ${dismiss}
+    </div>`;
+  }
+  if(ios){
+    return `<div class="install-card">
+      <h3>Get the ${name} app</h3>
+      <p>Takes 10 seconds. Add it to your home screen so it opens like a normal app.</p>
+      <ol class="install-steps">
+        <li><span class="n">1</span><span>Tap the <b>Share</b> button ${SHARE_ICON} in Safari (bottom of the screen, or top on iPad).</span></li>
+        <li><span class="n">2</span><span>Scroll down and tap <b>Add to Home Screen</b>.</span></li>
+        <li><span class="n">3</span><span>Tap <b>Add</b> in the top corner. Done!</span></li>
+      </ol>
+      <div class="install-arrow">\u2193 Share button is at the bottom \u2193</div>
+      ${dismiss}
+    </div>`;
+  }
+  return `<div class="install-card">
+    <h3>Get the ${name} app</h3>
+    <p>Add it to your home screen so it opens like a normal app.</p>
+    <ol class="install-steps">
+      <li><span class="n">1</span><span>Tap the <b>\u22EE</b> menu (top right of your browser).</span></li>
+      <li><span class="n">2</span><span>Tap <b>Install app</b> or <b>Add to Home screen</b>.</span></li>
+      <li><span class="n">3</span><span>Tap <b>Install</b> or <b>Add</b>. Done!</span></li>
+    </ol>
+    ${dismiss}
+  </div>`;
+}
+
+function attachInstallHandlers(){
+  const now = document.querySelector('[data-action="install-now"]');
+  if(now) now.onclick = async ()=>{
+    if(!deferredInstallPrompt) return;
+    try{
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+    }catch(e){}
+    deferredInstallPrompt = null;
+    render();
+  };
+  const dis = document.querySelector('[data-action="install-dismiss"]');
+  if(dis) dis.onclick = ()=>{
+    installDismissed = true;
+    storage.set(INSTALL_DISMISS_KEY, 'true');
+    render();
+  };
+}
+
+function renderWelcomeScreen(){
+  const b = BRANDS[pendingBrand] || BRANDS.smartgainz;
+  return `
+    <div class="gate-screen">
+      <div class="gate-title">${b.wordmarkPlain}<span style="color:${b.accent};">${b.wordmarkAccent}</span></div>
+      <div class="login-box">
+        <button class="save-btn" data-action="welcome-start">Open app</button>
+      </div>
+      ${renderInstallCard()}
+    </div>
+  `;
+}
+
 function brandLabel(b){
   return (BRANDS[b] && BRANDS[b].label) || 'SmartGainz';
 }
@@ -2786,6 +2960,7 @@ function renderBrandSelectScreen(){
     <div class="gate-screen">
       <div class="gate-title">Choose your gym</div>
       ${options}
+      ${renderInstallCard()}
     </div>
   `;
 }
@@ -2800,7 +2975,8 @@ function renderLoginScreen(){
         <input id="login-password" type="password" placeholder="Password">
         <button class="save-btn" data-action="submit-login">Log in</button>
       </div>
-      <div class="gate-back" data-action="back-to-brand-select">\u2039 Choose a different gym</div>
+      ${getGymParam() ? '' : '<div class="gate-back" data-action="back-to-brand-select">\u2039 Choose a different gym</div>'}
+      ${renderInstallCard()}
     </div>
   `;
 }
@@ -2910,6 +3086,12 @@ function render(){
 
   if(screen === 'login'){
     app.innerHTML = renderLoginScreen();
+    attachHandlers();
+    return;
+  }
+
+  if(screen === 'welcome'){
+    app.innerHTML = renderWelcomeScreen();
     attachHandlers();
     return;
   }
@@ -3148,6 +3330,9 @@ function render(){
 }
 
 function attachHandlers(){
+  attachInstallHandlers();
+  const welcomeBtn = document.querySelector('[data-action="welcome-start"]');
+  if(welcomeBtn) welcomeBtn.onclick = ()=>{ completeLogin(pendingBrand || 'smartgainz'); };
   document.querySelectorAll('[data-action="pick-brand"]').forEach(el=>{
     el.onclick = ()=>{
       const brandId = el.dataset.brand;
@@ -5129,15 +5314,29 @@ function playBeep(){
   }catch(e){}
 }
 
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+}
+
 (async function init(){
   const storedBrand = await storage.get('smartgainz-brand');
   const storedLoggedIn = await storage.get('smartgainz-loggedin');
   const isLoggedIn = !!(storedLoggedIn && storedLoggedIn.value === 'true' && storedBrand && storedBrand.value);
+  const dismissedRec = await storage.get(INSTALL_DISMISS_KEY);
+  installDismissed = !!(dismissedRec && dismissedRec.value === 'true');
+  const gymParam = getGymParam();
   if(isLoggedIn){
     brand = storedBrand.value;
     applyBrandTheme(brand);
+    applyHomeScreenIdentity(brand);
     screen = 'templates';
+  } else if(gymParam){
+    pendingBrand = gymParam;
+    applyBrandTheme(gymParam);
+    applyHomeScreenIdentity(gymParam);
+    screen = gymParam === 'smartgainz' ? 'welcome' : 'login';
   } else {
+    applyHomeScreenIdentity('smartgainz');
     screen = 'brand-select';
   }
   await loadDraft();

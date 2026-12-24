@@ -1,0 +1,14 @@
+{
+  "name": "SmartGainz",
+  "short_name": "SmartGainz",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2B1414",
+  "theme_color": "#2B1414",
+  "icons": [
+    {"src": "icons/smartgainz-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/smartgainz-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}
