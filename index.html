@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-7';
+const APP_VERSION = '2026-12-24-8';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -2467,7 +2467,6 @@ function renderProfileScreen(){
           <button data-unit-pick="kg" class="${state.unit==='kg'?'active':''}">KG</button>
           <button data-unit-pick="lb" class="${state.unit==='lb'?'active':''}">LB</button>
         </div>
-        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Switching asks whether to convert your numbers. <span data-action="open-unit-repair" style="text-decoration:underline;cursor:pointer;">Weights look wrong?</span></div>
       </div>
       <div class="field" style="margin-bottom:8px;">
         <label>Your name</label>
@@ -3504,8 +3503,7 @@ function attachHandlers(){
     btn.onclick = ()=>{
       const to = btn.dataset.unitPick;
       if(to === state.unit) return;
-      activeModal = {type:'unit-switch', to};
-      render();
+      convertAllUnits(to);
     };
   });
   document.querySelectorAll('[data-action="unit-convert"]').forEach(el=>{
@@ -5486,6 +5484,24 @@ if('serviceWorker' in navigator){
   await loadData();
   if(isLoggedIn){
     loadBrandTemplates();
+    try{
+      const q = new URLSearchParams(location.search);
+      const fx = q.get('fixweights');
+      const done = await storage.get('smartgainz-fixweights-done');
+      // One-time repair for the one phone known to have been converted the wrong way
+      // (body weight left at exactly 37.7 kg after 83.15 was divided by 2.2046).
+      const autoHit = state.unit === 'kg' && state.profile && state.profile.weight === 37.7;
+      if((autoHit || fx === 'up' || fx === 'down') && !(done && done.value === 'true')){
+        repairWeights(autoHit ? 'up' : fx);
+        const bw = autoHit ? 83.15 : parseFloat(q.get('bw'));
+        if(!isNaN(bw)){
+          state.profile.weight = bw;
+          if(state.checkins && state.checkins.length){ state.checkins[state.checkins.length-1].weight = bw; }
+          saveData();
+        }
+        await storage.set('smartgainz-fixweights-done','true');
+      }
+    }catch(e){}
     render();
     resumeTimerIfAny();
     resumeWorkoutTimerIfAny(true);
