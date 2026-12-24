@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Regenerates per-gym home-screen icons and QR codes from the BRANDS list in index.html.
+"""Regenerates per-gym home-screen icons, manifests and QR codes from the BRANDS list in index.html.
 
 Usage:  python3 tools/make_assets.py https://your-site/path/   [output_dir_for_qr]
 Run it again whenever a gym is added to BRANDS in index.html.
 Needs: pillow, opencv-python (cv2.QRCodeEncoder).
 """
-import re, sys, os
+import re, sys, os, json
 from PIL import Image, ImageDraw, ImageFont
 import cv2, numpy as np
 
@@ -13,6 +13,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 base = (sys.argv[1] if len(sys.argv) > 1 else "https://example.com/").rstrip("/") + "/"
 qr_out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "qr")
 os.makedirs(os.path.join(ROOT, "icons"), exist_ok=True)
+os.makedirs(os.path.join(ROOT, "manifests"), exist_ok=True)
 os.makedirs(qr_out, exist_ok=True)
 
 html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
@@ -51,6 +52,17 @@ def qr(url):
 for gid, b in brands.items():
     for size in (180, 192, 512):
         icon(b, size).save(os.path.join(ROOT, "icons", f"{gid}-{size}.png"))
+    manifest = {
+        "name": b["label"], "short_name": b["label"],
+        "start_url": f"../?gym={gid}", "scope": "../",
+        "display": "standalone", "orientation": "portrait",
+        "background_color": b["bg"], "theme_color": b["bg"],
+        "icons": [
+            {"src": f"../icons/{gid}-192.png", "sizes": "192x192", "type": "image/png"},
+            {"src": f"../icons/{gid}-512.png", "sizes": "512x512", "type": "image/png"},
+        ],
+    }
+    json.dump(manifest, open(os.path.join(ROOT, "manifests", f"{gid}.json"), "w"), indent=2)
     url = f"{base}?gym={gid}"
     q = qr(url)
     W = q.width + 120

@@ -10,7 +10,6 @@
 <meta name="apple-mobile-web-app-title" content="SmartGainz">
 <meta name="theme-color" content="#121316">
 <link rel="apple-touch-icon" id="apple-icon" href="icons/smartgainz-180.png">
-<link rel="manifest" id="manifest-link" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Work+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -411,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-5';
+const APP_VERSION = '2026-12-24-6';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -2888,19 +2887,14 @@ function applyHomeScreenIdentity(brandId){
     setMeta('theme-color', b.bg);
     const apple = document.getElementById('apple-icon');
     if(apple) apple.setAttribute('href', base + 'icons/' + id + '-180.png');
-    const manifest = {
-      name: b.label, short_name: b.label,
-      start_url: base + '?gym=' + encodeURIComponent(id),
-      scope: base, display: 'standalone', orientation: 'portrait',
-      background_color: b.bg, theme_color: b.bg,
-      icons: [
-        {src: base + 'icons/' + id + '-192.png', sizes:'192x192', type:'image/png', purpose:'any'},
-        {src: base + 'icons/' + id + '-512.png', sizes:'512x512', type:'image/png', purpose:'any'}
-      ]
-    };
-    const url = URL.createObjectURL(new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'}));
-    const link = document.getElementById('manifest-link');
-    if(link) link.setAttribute('href', url);
+    let link = document.getElementById('manifest-link');
+    if(!link){
+      link = document.createElement('link');
+      link.rel = 'manifest';
+      link.id = 'manifest-link';
+      document.head.appendChild(link);
+    }
+    link.setAttribute('href', base + 'manifests/' + id + '.json');
   }catch(e){}
 }
 
