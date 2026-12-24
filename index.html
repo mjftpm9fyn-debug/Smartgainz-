@@ -1142,6 +1142,59 @@ function convertSetType(exId, kind, idx, to){
 
 function round(n){ return Math.round(n*100)/100; }
 
+const LB_PER_KG = 2.2046226218;
+// Body-weight maths (calories, protein, goal dates) is always done in kg.
+function toKg(v){ return state.unit === 'lb' ? v / LB_PER_KG : v; }
+function convLift(v, to){
+  if(typeof v !== 'number' || isNaN(v)) return v;
+  if(to === 'lb') return Math.round(v * LB_PER_KG * 10) / 10;
+  const x = v / LB_PER_KG;
+  const snapped = Math.round(x * 4) / 4;
+  return Math.abs(x - snapped) < 0.06 ? snapped : Math.round(x * 100) / 100;
+}
+function convBody(v, to){
+  if(typeof v !== 'number' || isNaN(v)) return v;
+  return Math.round((to === 'lb' ? v * LB_PER_KG : v / LB_PER_KG) * 10) / 10;
+}
+function convertAllUnits(to){
+  const from = state.unit;
+  if(from === to) return;
+  if(screen === 'day'){ try{ saveDraftFromDOM(); }catch(e){} }
+  const convSet = (st)=>{ if(st && typeof st.weight === 'number') st.weight = convLift(st.weight, to); };
+  const convEntry = (e)=>{
+    (e.sets || []).forEach(convSet);
+    (e.warmup || []).forEach(convSet);
+    if(e.dropset) convSet(e.dropset);
+  };
+  Object.keys(state.logs || {}).forEach(exId=>{ (state.logs[exId] || []).forEach(convEntry); });
+  (state.sessions || []).forEach(sess=>{
+    if((sess.unit || from) !== from) return;
+    (sess.exercises || []).forEach(convEntry);
+    sess.unit = to;
+  });
+  if(state.profile && state.profile.weight) state.profile.weight = convBody(state.profile.weight, to);
+  if(state.goal && state.goal.targetWeight) state.goal.targetWeight = convBody(state.goal.targetWeight, to);
+  (state.checkins || []).forEach(c=>{ c.weight = convBody(c.weight, to); });
+  (state.featuredLifts || []).forEach(f=>{ if(f && f.target) f.target = convLift(f.target, to); });
+  Object.keys(draftState || {}).forEach(dayId=>{
+    const day = draftState[dayId] || {};
+    Object.keys(day).forEach(exId=>{
+      const d = day[exId] || {};
+      [].concat(d.warmup || [], d.sets || []).forEach(row=>{
+        if(row && row.w !== undefined && row.w !== ''){
+          const n = parseFloat(row.w);
+          if(!isNaN(n)) row.w = String(convLift(n, to));
+        }
+      });
+    });
+  });
+  state.unit = to;
+  saveData();
+  try{ storage.set(DRAFT_KEY, JSON.stringify(draftState)); }catch(e){}
+  render();
+  showToast('Switched to ' + to.toUpperCase() + '. All weights converted.');
+}
+
 function findExercise(dayId, exId){
   const day = state.days.find(d=>d.id===dayId);
   return day ? day.exercises.find(e=>e.id===exId) : null;
@@ -1453,7 +1506,7 @@ function avgWorkoutsPerWeek(){
 function calculateTDEE(profile){
   if(!profile.weight || !profile.height || !profile.age) return null;
   const sexAdj = profile.sex === 'female' ? -161 : 5;
-  const bmr = 10*profile.weight + 6.25*profile.height - 5*profile.age + sexAdj;
+  const bmr = 10*toKg(profile.weight) + 6.25*profile.height - 5*profile.age + sexAdj;
 
   // Job activity and training frequency are combined into a single overall
   // activity multiplier (the standard way TDEE is estimated), rather than
@@ -1498,7 +1551,7 @@ function calorieTarget(tdee, goal, profile){
 
 function proteinTarget(profile){
   if(!profile.weight) return null;
-  return Math.round(profile.weight * 2.2);
+  return Math.round(toKg(profile.weight) * 2.2);
 }
 
 function isoWeekKey(dateStr){
@@ -1530,7 +1583,7 @@ function checkFlatTrend(goal){
   const last3 = weeks.slice(-3).map(w=>w.avg);
   const d1 = last3[1] - last3[0];
   const d2 = last3[2] - last3[1];
-  const threshold = 0.1;
+  const threshold = state.unit === 'lb' ? 0.22 : 0.1;
   return goal.type === 'bulk' ? (d1 < threshold && d2 < threshold) : (d1 > -threshold && d2 > -threshold);
 }
 
@@ -1547,7 +1600,7 @@ function formatOrdinalDate(d){
 }
 
 function goalProjectionText(p, g){
-  const diff = g.targetWeight - p.weight;
+  const diff = toKg(g.targetWeight) - toKg(p.weight);
   if(Math.abs(diff) < 0.01) return "You're already at your target weight.";
   const weeksNeeded = Math.abs(diff) / g.rateKgPerWeek;
   const targetDate = new Date();
@@ -2194,10 +2247,6 @@ function headerHTML(){
   return `
     <header>
       ${wm}
-      <div class="unit-toggle">
-        <button data-unit="kg" class="${state.unit==='kg'?'active':''}">KG</button>
-        <button data-unit="lb" class="${state.unit==='lb'?'active':''}">LB</button>
-      </div>
     </header>
   `;
 }
@@ -2338,6 +2387,14 @@ function renderProfileScreen(){
   html += `
     <div class="card profile-card">
       <div class="profile-card-head">Body stats</div>
+      <div class="field" style="margin-bottom:10px;">
+        <label>Units</label>
+        <div class="unit-toggle" style="width:fit-content;">
+          <button data-unit-pick="kg" class="${state.unit==='kg'?'active':''}">KG</button>
+          <button data-unit-pick="lb" class="${state.unit==='lb'?'active':''}">LB</button>
+        </div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Switching converts all your weights.</div>
+      </div>
       <div class="field" style="margin-bottom:8px;">
         <label>Your name</label>
         <input id="pf-name" value="${p.name ?? ''}" placeholder="e.g. James">
@@ -3374,8 +3431,20 @@ function attachHandlers(){
     screen = 'brand-select';
     render();
   };
-  document.querySelectorAll('[data-unit]').forEach(btn=>{
-    btn.onclick = ()=>{ state.unit = btn.dataset.unit; saveData(); render(); };
+  document.querySelectorAll('[data-unit-pick]').forEach(btn=>{
+    btn.onclick = ()=>{
+      const to = btn.dataset.unitPick;
+      if(to === state.unit) return;
+      const from = state.unit;
+      activeModal = {
+        type:'confirm-action',
+        title:'Switch to ' + to.toUpperCase() + '?',
+        message:'Every weight in the app (workouts, history, personal bests, body weight and goals) will be converted from ' + from + ' to ' + to + '. You can switch back any time.',
+        confirmLabel:'Switch to ' + to.toUpperCase(),
+        onConfirm: ()=>{ convertAllUnits(to); }
+      };
+      render();
+    };
   });
   document.querySelectorAll('[data-action="open-day"]').forEach(el=>{
     el.onclick = ()=>{
