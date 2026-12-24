@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-11';
+const APP_VERSION = '2026-12-24-12';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -2261,6 +2261,17 @@ function renderActiveModal(){
         <button class="cancel" data-action="close-modal">Cancel</button>
       </div>
     `;
+  } else if(activeModal.type === 'plan-import' && pendingPlan){
+    title = 'Workout from your trainer';
+    const exList2 = pendingPlan.exercises.map(e=>`<div class="hist-row"><span>${e.name}</span><span>${e.targetSets} x ${e.repMin}-${e.repMax}</span></div>`).join('');
+    body = `
+      <div class="last-line" style="margin-bottom:8px;">${pendingPlan.name}</div>
+      <div class="hist-list" style="margin-top:0;">${exList2}</div>
+      <div class="actions" style="margin-top:14px;">
+        <button class="cancel" data-action="plan-import-skip">No thanks</button>
+        <button class="save" data-action="plan-import-add">Add to my workouts</button>
+      </div>
+    `;
   } else if(activeModal.type === 'example-preview'){
     const example = EXAMPLE_TEMPLATES[activeModal.idx];
     title = example ? example.name : 'Example';
@@ -2400,6 +2411,36 @@ function headerHTML(){
   `;
 }
 
+function renderGymScreen(){
+  const g = gymInfo();
+  const b = BRANDS[brand] || BRANDS.smartgainz;
+  let html = headerHTML();
+  html += `<div class="screen-title">${b.label}</div>`;
+  html += `<div class="section-label" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:6px 0 8px;">Announcements</div>`;
+  (g.announcements || []).forEach(a=>{
+    html += `<div class="card"><div class="template-name" style="font-size:16px;">${a.title}</div><div class="last-line" style="margin-top:6px;">${a.text}</div><div class="template-last">${a.date || ''}</div></div>`;
+  });
+  html += `<div class="section-label" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:18px 0 8px;">Opening hours</div><div class="card">`;
+  (g.hours || []).forEach(h=>{ html += `<div class="hist-row"><span>${h.d}</span><span>${h.t}</span></div>`; });
+  html += `</div>`;
+  html += `<div class="section-label" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:18px 0 8px;">Class timetable</div><div class="card">`;
+  (g.timetable || []).forEach(day=>{
+    html += `<div class="hist-ex-name" style="margin-top:8px;">${day.d}</div>`;
+    day.c.forEach(c=>{ html += `<div class="hist-row"><span>${c.n}</span><span>${c.t}</span></div>`; });
+  });
+  html += `</div>`;
+  const c = g.contact || {};
+  if(c.phone || c.email || c.book){
+    html += `<div class="section-label" style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--text-muted);margin:18px 0 8px;">Get in touch</div><div class="card" style="display:flex;flex-direction:column;gap:8px;">`;
+    if(c.phone) html += `<a class="link-btn" href="tel:${c.phone}">Call ${c.phone}</a>`;
+    if(c.email) html += `<a class="link-btn" href="mailto:${c.email}">Email ${c.email}</a>`;
+    if(c.book) html += `<a class="link-btn" href="${c.book}" target="_blank" rel="noopener">Book a session</a>`;
+    html += `</div>`;
+  }
+  html += `<div class="last-line" style="margin:14px 0 80px;opacity:.7;">Sample content. Your gym's own news, hours and classes will appear here.</div>`;
+  return html;
+}
+
 function renderBottomBar(){
   const workoutActive = screen === 'templates' || screen === 'day';
   let html = '<div class="bottom-fixed">';
@@ -2417,6 +2458,7 @@ function renderBottomBar(){
     <div class="bottom-nav">
       <button class="nav-btn ${screen==='history'?'active':''}" data-action="nav-history">History</button>
       <button class="nav-btn ${workoutActive?'active':''}" data-action="nav-workout">Workouts</button>
+      <button class="nav-btn ${screen==='gym'?'active':''}" data-action="nav-gym">Gym</button>
       <button class="nav-btn ${screen==='profile'?'active':''}" data-action="nav-profile">Profile</button>
     </div>
   `;
@@ -2451,6 +2493,7 @@ function renderTemplatesScreen(){
           </div>
         </div>
         ${openTemplateMenuId === d.id ? `<div class="template-menu">
+          <button data-action="share-template" data-day="${d.id}">Send to client</button>
           <button data-action="duplicate-template" data-day="${d.id}">Duplicate</button>
           <button data-action="edit-template" data-day="${d.id}">Rename</button>
           <button class="menu-danger" data-action="delete-template-from-edit" data-day="${d.id}">Delete</button>
@@ -3012,6 +3055,85 @@ const INSTALL_DISMISS_KEY = 'smartgainz-install-dismissed';
 let deferredInstallPrompt = null;
 let installDismissed = false;
 
+
+let pendingPlan = null;
+const GYM_INFO = {
+  _default: {
+    announcements: [
+      {title:'Welcome', text:'Your gym will post news and updates here: opening times, new classes and offers.', date:'Sample'}
+    ],
+    hours: [{d:'Mon to Fri', t:'6:00am to 10:00pm'},{d:'Saturday', t:'8:00am to 6:00pm'},{d:'Sunday', t:'9:00am to 4:00pm'}],
+    timetable: [
+      {d:'Monday', c:[{t:'6:30pm', n:'Circuits'}]},
+      {d:'Wednesday', c:[{t:'7:00am', n:'Spin'},{t:'6:30pm', n:'Strength Basics'}]},
+      {d:'Saturday', c:[{t:'10:00am', n:'Bootcamp'}]}
+    ],
+    contact: {phone:'', email:'', book:''}
+  }
+};
+function gymInfo(){ return GYM_INFO[brand] || GYM_INFO._default; }
+function b64urlEncode(str){
+  const bytes = new TextEncoder().encode(str); let bin = '';
+  bytes.forEach(b=>{ bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function b64urlDecode(str){
+  str = str.replace(/-/g,'+').replace(/_/g,'/'); while(str.length % 4) str += '=';
+  const bin = atob(str); const bytes = new Uint8Array(bin.length);
+  for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+function buildPlanLink(day){
+  const payload = {n: day.name, e: day.exercises.map(ex=>({
+    name: ex.name, muscleGroup: ex.muscleGroup, repMin: ex.repMin, repMax: ex.repMax, rir: ex.rir,
+    targetSets: ex.targetSets, increment: ex.increment, rest: ex.rest
+  }))};
+  const base = location.origin + location.pathname;
+  return base + '?gym=' + encodeURIComponent(brand || 'smartgainz') + '&plan=' + b64urlEncode(JSON.stringify(payload));
+}
+function clearPlanFromUrl(){
+  try{
+    const q = new URLSearchParams(location.search); q.delete('plan');
+    const qs = q.toString();
+    history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
+  }catch(e){}
+}
+function readPlanFromUrl(){
+  try{
+    const p = new URLSearchParams(location.search).get('plan');
+    if(!p) return null;
+    const o = JSON.parse(b64urlDecode(p));
+    if(!o || !o.n || !Array.isArray(o.e) || !o.e.length) return null;
+    return {name: String(o.n).slice(0,80), exercises: o.e.slice(0,40).map(ex=>({
+      name: String(ex.name||'Exercise').slice(0,80), muscleGroup: ex.muscleGroup || 'Full Body',
+      repMin: +ex.repMin || 8, repMax: +ex.repMax || 12, rir: String(ex.rir || '1-2'),
+      targetSets: +ex.targetSets || 3, increment: ex.increment || {kg:2.5,lb:5}, rest: +ex.rest || 90
+    }))};
+  }catch(e){ return null; }
+}
+async function shareText(title, text, url){
+  try{
+    if(navigator.share){ await navigator.share(url ? {title, text, url} : {title, text}); return true; }
+  }catch(e){ if(e && e.name === 'AbortError') return true; }
+  try{ await navigator.clipboard.writeText(url ? (text + '\n' + url) : text); showToast('Copied. Paste it into a message.', 2600); return true; }catch(e){}
+  window.prompt('Copy this and send it:', url ? (text + '\n' + url) : text);
+  return false;
+}
+function buildProgressText(){
+  const sessions = (state.sessions || []).slice().sort((a,b)=>b.timestamp - a.timestamp).slice(0,8);
+  if(!sessions.length) return '';
+  let t = 'My recent workouts (' + (BRANDS[brand] ? BRANDS[brand].label : 'SmartGainz') + ')\n';
+  sessions.forEach(sx=>{
+    const u = sx.unit || state.unit;
+    t += '\n' + sx.date + ' ' + sx.dayName + '\n';
+    sx.exercises.forEach(e=>{
+      if(e.cardio){ t += '- ' + e.name + ': ' + e.sets.map(st=>st.duration + ' min').join(', ') + '\n'; return; }
+      t += '- ' + e.name + ': ' + e.sets.map(st=>st.weight + u + ' x ' + st.reps).join(', ') + '\n';
+    });
+  });
+  return t;
+}
+
 function getGymParam(){
   try{
     const g = new URLSearchParams(location.search).get('gym');
@@ -3280,6 +3402,7 @@ function render(){
     try{ saveDraftFromDOM(); }catch(e){}
   }
   manageWakeLock();
+  if(pendingPlan && screen === 'templates' && !activeModal){ activeModal = {type:'plan-import'}; }
 
   if(screen === 'prs'){
     app.innerHTML = renderPRsScreen();
@@ -3343,6 +3466,7 @@ function render(){
     if(volumeOpen) html += renderVolumeDashboard();
     html += `
       <div class="backup-row">
+        <button class="link-btn" data-action="share-progress">Send my progress to my trainer</button>
         <button class="link-btn muted" data-action="export-history">Export all history (CSV)</button>
       </div>
     `;
@@ -3350,6 +3474,12 @@ function render(){
     html += renderBottomBar();
     html += renderProgressOverlay() + renderActiveModal();
     app.innerHTML = html;
+    attachHandlers();
+    return;
+  }
+
+  if(screen === 'gym'){
+    app.innerHTML = renderGymScreen() + renderBottomBar() + renderProgressOverlay() + renderActiveModal();
     attachHandlers();
     return;
   }
@@ -3666,6 +3796,52 @@ function attachHandlers(){
     };
     render();
   };
+  const navGymBtn = document.querySelector('[data-action="nav-gym"]');
+  if(navGymBtn) navGymBtn.onclick = ()=>{
+    if(screen === 'day'){ clearTimeout(draftSaveTimeout); saveDraftFromDOM(); }
+    screen = 'gym';
+    render();
+  };
+  document.querySelectorAll('[data-action="share-template"]').forEach(el=>{
+    el.onclick = (e)=>{
+      e.stopPropagation();
+      openTemplateMenuId = null;
+      const day = state.days.find(d=>d.id===el.dataset.day);
+      render();
+      if(!day || !day.exercises.length){ showToast('Add some exercises first'); return; }
+      shareText('Your workout: ' + day.name, 'Here is your workout "' + day.name + '". Tap the link to add it to your app.', buildPlanLink(day));
+    };
+  });
+  document.querySelectorAll('[data-action="share-progress"]').forEach(el=>{
+    el.onclick = ()=>{
+      const t = buildProgressText();
+      if(!t){ showToast('No workouts to send yet'); return; }
+      shareText('My progress', t, '');
+    };
+  });
+  document.querySelectorAll('[data-action="plan-import-add"]').forEach(el=>{
+    el.onclick = ()=>{
+      if(!pendingPlan){ activeModal = null; render(); return; }
+      const stamp = Date.now().toString(36).slice(-5);
+      const newDayId = 'trainer_' + stamp;
+      const newExercises = pendingPlan.exercises.map((ex, i)=>({...ex, id: newDayId + '_ex' + i + '_' + stamp}));
+      state.days.push({id: newDayId, name: pendingPlan.name, exercises: newExercises});
+      const nm = pendingPlan.name;
+      pendingPlan = null; activeModal = null;
+      try{ storage.set('smartgainz-pending-plan', ''); }catch(e){}
+      clearPlanFromUrl();
+      saveData(); render();
+      showToast('Added "' + nm + '" to your workouts');
+    };
+  });
+  document.querySelectorAll('[data-action="plan-import-skip"]').forEach(el=>{
+    el.onclick = ()=>{
+      pendingPlan = null; activeModal = null;
+      try{ storage.set('smartgainz-pending-plan', ''); }catch(e){}
+      clearPlanFromUrl();
+      render();
+    };
+  });
   const navProfileBtn = document.querySelector('[data-action="nav-profile"]');
   if(navProfileBtn) navProfileBtn.onclick = ()=>{
     if(screen === 'day'){
@@ -5553,6 +5729,11 @@ if('serviceWorker' in navigator){
   const dismissedRec = await storage.get(INSTALL_DISMISS_KEY);
   installDismissed = !!(dismissedRec && dismissedRec.value === 'true');
   const gymParam = getGymParam();
+  pendingPlan = readPlanFromUrl();
+  if(pendingPlan){ try{ storage.set('smartgainz-pending-plan', JSON.stringify(pendingPlan)); }catch(e){} }
+  else {
+    try{ const pp = await storage.get('smartgainz-pending-plan'); if(pp && pp.value){ pendingPlan = JSON.parse(pp.value); } }catch(e){}
+  }
   if(isLoggedIn){
     brand = storedBrand.value;
     applyBrandTheme(brand);
