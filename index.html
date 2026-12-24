@@ -384,7 +384,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-10-07-1';
+const APP_VERSION = '2026-12-24-1';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -1007,6 +1007,9 @@ async function loadDraft(){
 function saveDraftFromDOM(){
   const day = state.days.find(d=>d.id===activeDay);
   if(!day) return;
+  // Only save from the live workout screen. A late debounced save firing after
+  // the screen changed (picker, modal, other page) would otherwise wipe the draft.
+  if(!document.querySelector('.exercise-card .set-row')) return;
   const dayData = {};
   day.exercises.forEach(ex=>{
     const warmupRowsEls = document.querySelectorAll(`.warmup-row[data-ex="${ex.id}"]`);
@@ -1037,7 +1040,9 @@ function scheduleDraftSave(){
   draftSaveTimeout = setTimeout(saveDraftFromDOM, 300);
 }
 
+let skipNextDraftFlush = false;
 function clearDraftForDay(dayId){
+  skipNextDraftFlush = true;
   delete draftState[dayId];
   storage.set(DRAFT_KEY, JSON.stringify(draftState));
 }
@@ -2850,6 +2855,15 @@ function renderPRsScreen(){
 
 function render(){
   const app = document.getElementById('app');
+  // Save anything typed into the workout before the screen is rebuilt,
+  // so adding/editing exercises mid-workout never loses logged sets.
+  clearTimeout(draftSaveTimeout);
+  if(skipNextDraftFlush){
+    skipNextDraftFlush = false;
+  } else if(document.querySelector('.exercise-card .set-row')){
+    try{ saveDraftFromDOM(); }catch(e){}
+  }
+  manageWakeLock();
 
   if(screen === 'prs'){
     app.innerHTML = renderPRsScreen();
@@ -4940,10 +4954,50 @@ function resumeAllTimers(){
 }
 
 document.addEventListener('visibilitychange', ()=>{
-  if(document.visibilityState === 'visible') resumeAllTimers();
+  if(document.visibilityState === 'visible'){
+    resumeAllTimers();
+    manageWakeLock();
+  }
 });
 window.addEventListener('focus', resumeAllTimers);
 window.addEventListener('pageshow', resumeAllTimers);
+
+// Keep the screen from auto-locking while actively logging a workout. This is
+// separate from the phone's own power-saving mode and from Low Power Mode -
+// it's the normal iOS/Android screen-timeout kicking in (usually ~15-30s),
+// which a plain web page has no way to stop on its own. The Screen Wake Lock
+// API lets a page ask the OS to hold the screen on; it's supported in Safari
+// on iOS 16.4+ (including as a home-screen web app) and in Chrome/Android.
+// The browser automatically releases the lock whenever the tab/page is
+// hidden (switching apps, locking manually), so it's re-acquired on
+// visibilitychange above and from render() below rather than held forever.
+let wakeLockHandle = null;
+let wakeLockUnsupportedWarned = false;
+async function manageWakeLock(){
+  const shouldHold = (screen === 'day');
+  if(shouldHold){
+    if(wakeLockHandle) return; // already held
+    if(!('wakeLock' in navigator)){
+      if(!wakeLockUnsupportedWarned){
+        wakeLockUnsupportedWarned = true;
+        // Older Safari (pre-16.4) or some in-app browsers don't support this
+        // API at all; nothing we can do from the page in that case.
+      }
+      return;
+    }
+    try{
+      wakeLockHandle = await navigator.wakeLock.request('screen');
+      wakeLockHandle.addEventListener('release', ()=>{ wakeLockHandle = null; });
+    }catch(e){
+      wakeLockHandle = null;
+    }
+  } else {
+    if(wakeLockHandle){
+      try{ await wakeLockHandle.release(); }catch(e){}
+      wakeLockHandle = null;
+    }
+  }
+}
 
 function playBeep(){
   try{
