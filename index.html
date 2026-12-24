@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-8';
+const APP_VERSION = '2026-12-24-9';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -2327,6 +2327,10 @@ function headerHTML(){
   return `
     <header>
       ${wm}
+      <div class="unit-toggle">
+        <button data-unit-pick="kg" class="${state.unit==='kg'?'active':''}">KG</button>
+        <button data-unit-pick="lb" class="${state.unit==='lb'?'active':''}">LB</button>
+      </div>
     </header>
   `;
 }
