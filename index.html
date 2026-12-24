@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-8';
+const APP_VERSION = '2026-12-24-7';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -860,6 +860,12 @@ const BRANDS = {
     bg:'#1A0505', surface:'#2B0909', surface2:'#3B0C0C', text:'#FFF0F0', textMuted:'#E09A9A',
     accent:'#FF1A1A', accentSoft:'#7A0F0F', border:'rgba(255,240,240,0.15)',
     username:'Finn', password:'scouser'
+  },
+  demo: {
+    label: 'Your Gym', wordmarkPlain: 'YOUR', wordmarkAccent: 'GYM',
+    bg:'#0A0A0F', surface:'#14141C', surface2:'#1E1E2A', text:'#FFFFFF', textMuted:'#A9B4D0',
+    accent:'#E5322D', accentSoft:'#1F3A8A', border:'rgba(255,255,255,0.16)',
+    username:'demo', password:'demo', open:true
   }
 };
 
@@ -5475,7 +5481,7 @@ if('serviceWorker' in navigator){
     pendingBrand = gymParam;
     applyBrandTheme(gymParam);
     applyHomeScreenIdentity(gymParam);
-    screen = gymParam === 'smartgainz' ? 'welcome' : 'login';
+    screen = (gymParam === 'smartgainz' || BRANDS[gymParam].open) ? 'welcome' : 'login';
   } else {
     applyHomeScreenIdentity('smartgainz');
     screen = 'brand-select';
