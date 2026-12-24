@@ -410,7 +410,7 @@
 <div class="reorder-done-bar" id="reorder-done-bar">Done reordering</div>
 
 <script>
-const APP_VERSION = '2026-12-24-10';
+const APP_VERSION = '2026-12-24-11';
 // Home-screen web apps on iOS can cache this file stubbornly, showing an old
 // version even after the file on the server has been updated. To fix that
 // automatically for every visitor: on load, silently re-fetch this same page
@@ -693,6 +693,70 @@ const BODYBUILDER_PLANS = [
   }
 ];
 
+// Example personal-trainer plans (made-up trainers, to show that a PT's own plan can be added)
+const PT_E = (name, mg, repMin, repMax, targetSets, kg, lb, rest)=>({name, muscleGroup:mg, repMin, repMax, rir:'1-2', targetSets, increment:{kg,lb}, rest});
+BODYBUILDER_PLANS.push(
+  {
+    id: 'pt_joe_bloggs', group: 'pt',
+    name: 'Joe Bloggs PT: 3 Day Full Body',
+    blurb: 'An example personal trainer plan. Three full body sessions a week, each hitting every major muscle group. A simple, proven setup for beginners and busy people.',
+    days: [
+      {name:'Full Body A', exercises:[
+        PT_E('Back Squat','Quads',8,10,3,5,10,120),
+        PT_E('Barbell Bench Press','Chest',8,10,3,2.5,5,120),
+        PT_E('Seated Cable Row','Back',10,12,3,5,10,90),
+        PT_E('Dumbbell Shoulder Press','Shoulders',10,12,3,2,5,90),
+        PT_E('Plank','Abs',30,60,3,0,0,60)
+      ]},
+      {name:'Full Body B', exercises:[
+        PT_E('Romanian Deadlift','Hamstrings',8,10,3,5,10,120),
+        PT_E('Incline Dumbbell Press','Chest',10,12,3,2,5,90),
+        PT_E('Lat Pulldown','Back',10,12,3,5,10,90),
+        PT_E('Walking Lunge','Quads',10,12,3,2,5,90),
+        PT_E('Dumbbell Curl','Biceps',10,12,2,2,5,60),
+        PT_E('Triceps Pushdown (Rope)','Triceps',10,12,2,2,5,60)
+      ]},
+      {name:'Full Body C', exercises:[
+        PT_E('Leg Press','Quads',10,12,3,10,20,120),
+        PT_E('Machine Chest Press','Chest',10,12,3,5,10,90),
+        PT_E('Bent-Over Barbell Row','Back',8,10,3,5,10,120),
+        PT_E('Lateral Raise (Dumbbell)','Shoulders',12,15,3,1,2.5,60),
+        PT_E('Lying Leg Curl','Hamstrings',10,12,3,5,10,90),
+        PT_E('Sit-Up','Abs',15,20,3,0,0,60)
+      ]}
+    ]
+  },
+  {
+    id: 'pt_sophie_carter', group: 'pt',
+    name: 'Sophie Carter PT: Glute Builder',
+    blurb: 'An example personal trainer plan. Three days a week with the focus on glutes and legs, plus one upper body day to keep things balanced.',
+    days: [
+      {name:'Glutes & Hamstrings', exercises:[
+        PT_E('Hip Thrust','Glutes',8,12,4,10,20,120),
+        PT_E('Romanian Deadlift','Hamstrings',8,10,3,5,10,120),
+        PT_E('Bulgarian Split Squat','Glutes',10,12,3,2,5,90),
+        PT_E('Lying Leg Curl','Hamstrings',10,12,3,5,10,90),
+        PT_E('Cable Glute Kickback','Glutes',12,15,3,2,5,60),
+        PT_E('Hip Abduction Machine','Glutes',15,20,3,5,10,60)
+      ]},
+      {name:'Upper Body & Core', exercises:[
+        PT_E('Lat Pulldown','Back',10,12,3,5,10,90),
+        PT_E('Dumbbell Shoulder Press','Shoulders',10,12,3,2,5,90),
+        PT_E('Seated Cable Row','Back',10,12,3,5,10,90),
+        PT_E('Incline Dumbbell Press','Chest',10,12,3,2,5,90),
+        PT_E('Plank','Abs',30,60,3,0,0,60)
+      ]},
+      {name:'Quads & Glutes', exercises:[
+        PT_E('Back Squat','Quads',8,10,4,5,10,120),
+        PT_E('Leg Press','Quads',10,12,3,10,20,120),
+        PT_E('Walking Lunge','Glutes',10,12,3,2,5,90),
+        PT_E('Leg Extension','Quads',12,15,3,5,10,75),
+        PT_E('Standing Calf Raise','Calves',12,15,3,5,10,60)
+      ]}
+    ]
+  }
+);
+
 const MUSCLE_MAP = {
   push_incline_db:'Chest', push_machine_bench:'Chest', push_machine_flies:'Chest',
   push_lateral:'Shoulders', push_skull:'Triceps', push_rope_pushdown:'Triceps',
@@ -908,7 +972,7 @@ let activeModal = null;
 let sessionOverrides = {};
 let reorderMode = false;
 let openTemplateMenuId = null;
-let openSections = {examples:false, bodybuilding:false};
+let openSections = {examples:false, bodybuilding:false, pt:false};
 let sessionExerciseOrder = null;
 let workoutInProgressDay = null;
 let featuredPopup = null;
@@ -2412,10 +2476,9 @@ function renderTemplatesScreen(){
     `;
   });
 
-  html += secHead('bodybuilding','Bodybuilding templates',BODYBUILDER_PLANS.length);
-  if(openSections.bodybuilding) BODYBUILDER_PLANS.forEach((plan, idx)=>{
+  const planCard = (plan, idx)=>{
     const totalEx = plan.days.reduce((sum,d)=>sum+d.exercises.length, 0);
-    html += `
+    return `
       <div class="card template-card" data-action="preview-plan" data-idx="${idx}">
         <div class="template-head">
           <div class="template-name">${plan.name}</div>
@@ -2423,7 +2486,16 @@ function renderTemplatesScreen(){
         <div class="template-exercises">${plan.days.length} days \u00b7 ${totalEx} exercises total</div>
       </div>
     `;
-  });
+  };
+  const bbPlans = BODYBUILDER_PLANS.map((p,i)=>({p,i})).filter(x=>x.p.group !== 'pt');
+  const ptPlans = BODYBUILDER_PLANS.map((p,i)=>({p,i})).filter(x=>x.p.group === 'pt');
+  html += secHead('bodybuilding','Bodybuilding templates',bbPlans.length);
+  if(openSections.bodybuilding) bbPlans.forEach(x=>{ html += planCard(x.p, x.i); });
+  html += secHead('pt','Personal trainer templates',ptPlans.length);
+  if(openSections.pt){
+    html += `<div class="last-line" style="margin-bottom:10px;">Examples from made-up trainers. You can add your own trainer's plan in the same way.</div>`;
+    ptPlans.forEach(x=>{ html += planCard(x.p, x.i); });
+  }
   return html;
 }
 
